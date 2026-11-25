@@ -2,6 +2,9 @@
 # Headless PPO training of the throw curriculum on this PC: Windows training players, Linux mlagents-learn.
 #   tools/train/train.sh <run_id> [--build] [--resume] [--envs 6] [--arenas 8]
 # Builds the Windows player when it is missing (or with --build), then runs mlagents-learn in the background.
+# With --gpu it runs under the PC's GPU gate (~/.agentworld/bin/gpu, asking GPU_VRAM / GPU_RAM, default 1G / 2G):
+# at each checkpoint tools/train/gated.sh asks the gate whether a waiting job needs the room, and if so the trainer
+# saves and exits and the run queues again and resumes from that checkpoint.
 # Watch it: tail -f ml/results/logs/<run_id>.log ; TensorBoard: tools/train/board.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -30,28 +33,52 @@ if [[ $BUILD == 1 || ! -f "$PLAYER" ]]; then
 fi
 mkdir -p ml/results/logs
 "$ROOT/tools/win/keepawake.sh" # Windows Modern Standby would freeze the players overnight
-# A resume that dies while loading saves a fresh step-0 state over the run's own; keep a copy of the real one.
-if [[ -f "ml/results/$RUN/Throw/checkpoint.pt" ]] && python3 - "ml/results/$RUN/run_logs/training_status.json" <<'PY'
+export THROW_PLAYER="$PLAYER" THROW_ARENAS="$ARENAS"
+GPU=()
+if [[ $DEVICE == cuda ]]; then GPU=("$HOME/.agentworld/bin/gpu" --vram "${GPU_VRAM:-1G}" --ram "${GPU_RAM:-2G}" "$ROOT/tools/train/gated.sh" "$RUN"); fi
+
+chunk() {   # one mlagents-learn run; the arguments are its resume flags (--resume, --initialize-from <run>, or none)
+  cd "$ROOT"
+  # A resume that dies while loading saves a fresh step-0 state over the run's own; keep a copy of the real one.
+  if [[ -f "ml/results/$RUN/Throw/checkpoint.pt" ]] && python3 - "ml/results/$RUN/run_logs/training_status.json" <<'PY'
 import json, sys
 try: sys.exit(0 if json.load(open(sys.argv[1]))["Throw"]["checkpoints"][-1]["steps"] > 0 else 1)
 except Exception: sys.exit(1)
 PY
-then
-  mkdir -p "ml/results/$RUN/backup" && cp "ml/results/$RUN/Throw/checkpoint.pt" "ml/results/$RUN/run_logs/training_status.json" "ml/results/$RUN/backup/"
-fi
-# The distance ramp lives in the players: a resumed run starts them at the reach it had got to.
-THROW_EXTRA=""
-if [[ ${RESUME[0]:-} == --resume ]]; then
-  reach="$(cd ml && uv run python stats.py "results/$RUN" Task/Reach 2>/dev/null | awk 'NR==2{print $NF}')"
-  [[ -n "$reach" ]] && THROW_EXTRA="-reachStart $reach" && echo "resuming at reach $reach"
-fi
-export THROW_PLAYER="$PLAYER" THROW_ARENAS="$ARENAS" THROW_EXTRA
-cd ml
-nohup nice -n 5 uv run ${PROJECT[@]+"${PROJECT[@]}"} mlagents-learn "config/$CONFIG" --base-port "$PORT" --env ../tools/train/player --num-envs "$ENVS" \
-  --run-id "$RUN" --results-dir results --torch-device "$DEVICE" ${RESUME[@]+"${RESUME[@]}"} \
-  > "results/logs/$RUN.log" 2>&1 &
-echo $! > "results/logs/$RUN.pid"
-# Unity players at below-normal priority, like every other Unity process on this PC.
-( sleep 90; /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -Command \
-    'Get-Process Throw -ErrorAction SilentlyContinue | % { $_.PriorityClass = "BelowNormal" }' >/dev/null 2>&1 ) &
-echo "training $RUN (pid $(cat "results/logs/$RUN.pid")): tail -f ml/results/logs/$RUN.log"
+  then
+    mkdir -p "ml/results/$RUN/backup" && cp "ml/results/$RUN/Throw/checkpoint.pt" "ml/results/$RUN/run_logs/training_status.json" "ml/results/$RUN/backup/"
+  fi
+  # The distance ramp lives in the players: a resumed run starts them at the reach it had got to.
+  THROW_EXTRA=""
+  if [[ ${1:-} == --resume ]]; then
+    reach="$(cd ml && uv run python stats.py "results/$RUN" Task/Reach 2>/dev/null | awk 'NR==2{print $NF}')"
+    [[ -n "$reach" ]] && THROW_EXTRA="-reachStart $reach" && echo "resuming at reach $reach"
+  fi
+  export THROW_EXTRA
+  # Unity players at below-normal priority, like every other Unity process on this PC.
+  ( sleep 90; /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -Command \
+      'Get-Process Throw -ErrorAction SilentlyContinue | % { $_.PriorityClass = "BelowNormal" }' >/dev/null 2>&1 ) &
+  cd ml
+  ${GPU[@]+"${GPU[@]}"} nice -n 5 uv run ${PROJECT[@]+"${PROJECT[@]}"} mlagents-learn "config/$CONFIG" --base-port "$PORT" \
+    --env ../tools/train/player --num-envs "$ENVS" --run-id "$RUN" --results-dir results --torch-device "$DEVICE" "$@"
+}
+
+(
+  flags=(${RESUME[@]+"${RESUME[@]}"})
+  while true; do
+    rc=0; chunk ${flags[@]+"${flags[@]}"} || rc=$?
+    # 75 is gated.sh's: the run gave the GPU up at a checkpoint, so queue and resume. Anything else (finished, stopped, crashed) ends it.
+    [[ ${GPU[0]:-} && $rc == 75 ]] || exit $rc
+    # A yield asked for at the final checkpoint is not one: the run had already finished.
+    python3 - "$ROOT/ml/config/$CONFIG" "$ROOT/ml/results/$RUN/run_logs/training_status.json" <<'PY' && exit 0
+import json, re, sys
+try:
+    goal = int(float(re.search(r"max_steps:\s*([0-9.e+]+)", open(sys.argv[1]).read()).group(1)))
+    sys.exit(0 if json.load(open(sys.argv[2]))["Throw"]["checkpoints"][-1]["steps"] >= goal else 1)
+except Exception: sys.exit(1)
+PY
+    echo "== queueing for the GPU to resume"; flags=(--resume)
+  done
+) >> "ml/results/logs/$RUN.log" 2>&1 < /dev/null &
+echo $! > "ml/results/logs/$RUN.pid"
+echo "training $RUN (pid $(cat "ml/results/logs/$RUN.pid")${GPU[0]:+, under the GPU gate}): tail -f ml/results/logs/$RUN.log"

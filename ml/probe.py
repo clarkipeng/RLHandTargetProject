@@ -131,7 +131,7 @@ def cem(player, rest, direct, a, rng):
             if r is None: fit.append(-1e9); continue
             f = r["carry"]
             # A swing whose arm joints ran well past their caps blew up the physics (see the README of this probe): no score.
-            if any(r["peak"][g] > 1.2 * c for g, c in CAPS.items()): f = -1.0
+            if any(r["peak"][g] > 1.2 * c * a.tempo for g, c in CAPS.items()): f = -1.0
             if direct: f -= 10 * max(0.0, r["backswing"] - a.direct_backswing)
             fit.append(f)
             if f > best[0]: best = (f, x.tolist(), r)
@@ -172,6 +172,7 @@ def main():
         i, v = kv.split("="); pose[int(i)] = float(v); extra[f"pose_{int(i)}"] = float(v)
     for kv in a.set:
         k, v = kv.split("="); extra[k] = float(v)
+    a.tempo = extra.get("gravity_scale", 1.0) ** 0.5 if extra.get("froude", 0) > 0.5 else 1.0   # froude 1 raises the caps
     # Start pose in action units, as the agent computes it (the elbow and fingers rest at their upper limit, +1).
     rest = np.array([-0.5, 0, 0, 1, 0, 0] + [1] * 9, dtype=np.float32)   # ThrowAgent.DefaultPose: shoulder 45 degrees forward
     for i, v in pose.items(): rest[i] = v

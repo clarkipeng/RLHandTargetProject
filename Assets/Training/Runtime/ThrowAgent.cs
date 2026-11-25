@@ -81,7 +81,8 @@ namespace Training
         bool enforceSpeed, governor, predictiveClamp;
         readonly float[] clampOut = new float[32];   // each drive's joint velocity (rad/s) as the clamp left it last step
         int driveMode;              // drive_mode 1 (default): velocity servo; 0: PR #8's position drive with the explicit curve
-        float servoGain;
+        float[] defaultMaxAngular;
+        float servoGain, tempo = 1f;   // tempo: sqrt(gravity_scale) with froude 1, else 1
         float[] baseStiffness, baseDamping;   // each drive's own gains (SimCharController sets them in Start), read at the first step
         int traceSteps;
         float governorBand = 0.95f;
@@ -247,6 +248,15 @@ namespace Training
             evalTarget = e == -2 ? (arenaIndex + evalEpisodes++ * arenaCount) % TargetSampler.HeldOutCount : e;
             if (evalTarget >= 0) lesson = TargetSampler.FinalLesson;
             ArmLimits.Read(p, driveGroup, torqueCap, speedCap);
+            // gravity_scale (default 1): the world's gravity is 9.81 x this. The arm is 20.7 units long, so at 1 a unit is ~3.6 cm and
+            // the ball falls at 1/27 of real gravity for an arm this size (a slow, floaty flight); gravity_scale 27 is real.
+            // froude 1: the arm keeps pace with gravity (Froude scaling): speed caps and the servo gain x sqrt(g), torques x g, so
+            // every throw keeps its shape and runs sqrt(g) times faster. Velocity observations are divided by sqrt(g), so the
+            // policy sees the same numbers; the 30 Hz decisions and the action smoothing stay in real time, which is what makes
+            // a higher gravity harder.
+            float gScale = Mathf.Max(0.1f, p.GetWithDefault("gravity_scale", 1f));
+            tempo = p.GetWithDefault("froude", 0f) > 0.5f ? Mathf.Sqrt(gScale) : 1f;
+            for (int i = 0; i < speedCap.Length; i++) { speedCap[i] *= tempo; torqueCap[i] *= tempo * tempo; }
             // joint_lo_<i> / joint_hi_<i> (degrees): a narrower physical range for drive i, e.g. a human wrist. Actions still map
             // over the prefab's range (a fine-tuned policy keeps its meaning); a target past the new limit presses on it.
             for (int i = 0; i < drives.Count; i++)
@@ -262,10 +272,12 @@ namespace Training
             // into moving the arm and the ball rather than holding the arm up.
             bool armGravity = p.GetWithDefault("arm_gravity", 0f) > 0.5f;
             foreach (var b in bodies) b.useGravity = armGravity;
-            // gravity_scale (default 1): the world's gravity is 9.81 x this. The arm is 20.7 units long, so at 1 a unit is ~3.6 cm and
-            // the ball falls at 1/27 of real gravity for an arm this size (a slow, floaty flight). ball_mass (default 2): set it to
-            // 2 / gravity_scale to keep the ball's weight, which the capped shoulder can barely hold out at arm's length, unchanged.
-            Physics.gravity = new Vector3(0f, -9.81f * Mathf.Max(0.1f, p.GetWithDefault("gravity_scale", 1f)), 0f);
+            // PhysX caps every link's angular speed (ArticulationBody.maxAngularVelocity); a faster arm (froude) needs it raised alike.
+            defaultMaxAngular ??= bodies.Select(b => b.maxAngularVelocity).ToArray();
+            for (int k = 0; k < bodies.Length; k++) bodies[k].maxAngularVelocity = defaultMaxAngular[k] * tempo;
+            // ball_mass (default 2): without froude, set it to 2 / gravity_scale to keep the ball's weight, which the capped
+            // shoulder can barely hold out at arm's length, unchanged (with froude the torques grow with gravity instead).
+            Physics.gravity = new Vector3(0f, -9.81f * gScale, 0f);
             ball.mass = Mathf.Max(0.02f, p.GetWithDefault("ball_mass", 2f));
             float enforce = p.GetWithDefault("speed_enforce", 1f);
             enforceSpeed = enforce > 0.5f && torqueCap.Any(t => t > 0f);
@@ -278,7 +290,7 @@ namespace Training
                 dofBodies[k].maxJointVelocity = enforceSpeed ? cap : defaultMaxJointVelocity[k];
             }
             driveMode = Mathf.RoundToInt(p.GetWithDefault("drive_mode", 1f));
-            servoGain = p.GetWithDefault("servo_gain", 10f);
+            servoGain = p.GetWithDefault("servo_gain", 10f) * tempo;
             governorBand = p.GetWithDefault("governor_band", 0.95f);
             traceSteps = arenaIndex == 0 && evalEpisodes <= 1 ? Mathf.RoundToInt(p.GetWithDefault("trace_steps", 0f)) : 0;
             // Contact onset: PhysX pushes a penetrating 0.05-mass finger link out of the 2-mass ball at whatever speed it takes
@@ -415,13 +427,13 @@ namespace Training
             {
                 sensor.AddObservation((t.position - shoulder) / Scale);
                 var ab = t.GetComponent<ArticulationBody>();
-                sensor.AddObservation(ab.velocity / Scale);
+                sensor.AddObservation(ab.velocity / (Scale * tempo));
             }
             foreach (var (body, axis, _, _) in drives) sensor.AddObservation(JointValue(body.jointPosition, body, axis));
-            foreach (var (body, axis, _, _) in drives) sensor.AddObservation(0.1f * JointValue(body.jointVelocity, body, axis));
+            foreach (var (body, axis, _, _) in drives) sensor.AddObservation(0.1f / tempo * JointValue(body.jointVelocity, body, axis));
             sensor.AddObservation(smoothed);
             sensor.AddObservation(Local(ball.position) / Scale);
-            sensor.AddObservation(ball.velocity / Scale);
+            sensor.AddObservation(ball.velocity / (Scale * tempo));
             sensor.AddObservation((ball.position - Grip) / Scale);
             sensor.AddObservation(targetPos / Scale);
             sensor.AddObservation(targetRadius / Scale);

@@ -1,0 +1,23 @@
+#!/bin/bash
+# Runs inside the PC's GPU gate (~/.agentworld/bin/gpu, which sets AGENTWORLD_GPU_JOB): starts the training command,
+# and at each new checkpoint of run <run_id> asks `gpu should-yield`. When a waiting job needs the room it sends the
+# trainer SIGINT (mlagents-learn saves and exits) and exits 75, so train.sh queues again and resumes.
+#   tools/train/gated.sh <run_id> <command...>        (cwd: ml/)
+RUN="$1"; shift
+steps() { ls -t "results/$RUN"/*/*-[0-9]*.onnx 2>/dev/null | head -1; }   # the newest checkpoint (training_status.json is written only at exit)
+"$@" & child=$!
+trap 'kill -INT $child 2>/dev/null' INT TERM HUP
+seen="$(steps)"; yielded=0
+while kill -0 "$child" 2>/dev/null; do
+  sleep 30
+  now="$(steps)"
+  if [[ $yielded == 0 && "$now" != "$seen" ]]; then
+    seen="$now"
+    if "$HOME/.agentworld/bin/gpu" should-yield; then
+      echo "== checkpoint $now: yielding the GPU"; yielded=1; kill -INT "$child"
+    fi
+  fi
+done
+wait "$child"; rc=$?
+[[ $yielded == 1 ]] && exit 75
+exit $rc
