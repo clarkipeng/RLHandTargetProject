@@ -4,7 +4,7 @@
 # 1. records each segment's take (seeded rollout of its policy) unless TAKES already holds it,
 # 2. replays each segment through its reel (Assets/Showcase/Reels), every one on the final take's stage,
 # 3. crossfades the segments of each clip and encodes it for the site (1200x800, H.264, BT.709) into OUT.
-# Every step skips work whose output exists, so a rerun after a crash or a new hit strength redoes only what changed.
+# Every step skips work whose output exists (a segment re-renders when its reel is newer), so a rerun redoes only what changed.
 # --preview renders at quarter resolution with few sub-frames into OUT/preview, to check framing quickly.
 # OUT defaults to renders/site and TAKES to OUT/takes (TAKES=renders/l1 reuses takes recorded there).
 set -euo pipefail
@@ -32,12 +32,16 @@ FADE=0.25
 # then add a segment line for each and a clip line below.
 SEGMENTS="
 l1-early Drecon-501180 450
+l1-long Test11_throw 900
 l1-mid Test11_throw 900
 l1-final Target18_2 1800
 "
 # Clip: site file name, then its segments in order, crossfaded.
+# rl-learn: the untrained arm drops the ball, a mid run throws far over the target and then just over it,
+# and the final policy grasps, winds up and hits, holding on the impact.
+# A segment that runs past the moment its missed throw's target vanishes fails the render.
 CLIPS="
-rl-learn l1-early l1-mid l1-final
+rl-learn l1-early l1-long l1-mid l1-final
 "
 STAGE="$TAKES/Target18_2-s$SEED.take"   # one stage for every segment, so the cuts match
 
@@ -51,12 +55,13 @@ while read -r reel policy seconds; do
       -logFile "$OUT/logs/record-$policy.log" </dev/null
     grep "\[showcase\] saved" "$OUT/logs/record-$policy.log"
   fi
-  clip="$OUT/$reel-hit$HIT.mp4"
-  if [[ ! -s "$clip" ]]; then
+  clip="$OUT/$reel-hit$HIT.mp4" json="Assets/Showcase/Reels/$reel.json"
+  if [[ ! -s "$clip" || "$json" -nt "$clip" ]]; then
     echo "== render $reel (hit $HIT)"
     $UNITY --graphics -executeMethod Showcase.Editor.ReplayRenderer.RenderFromCommandLine \
-      -take "$take" -stageTake "$STAGE" -look Art -hit "$HIT" -reel Assets/Showcase/Reels/$reel.json \
+      -take "$take" -stageTake "$STAGE" -look Art -hit "$HIT" -reel "$json" \
       -out "$clip.part.mp4" -stills "$OUT/stills/$reel-hit$HIT" ${PREVIEW[@]+"${PREVIEW[@]}"} -logFile "$OUT/logs/render-$reel-hit$HIT.log" </dev/null
+    if grep "has no target" "$OUT/logs/render-$reel-hit$HIT.log"; then echo "fix $json: end it before the target vanishes" >&2; exit 1; fi
     mv "$clip.part.mp4" "$clip"
   fi
 done <<< "$SEGMENTS"

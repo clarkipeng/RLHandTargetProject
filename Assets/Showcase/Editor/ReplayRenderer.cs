@@ -110,6 +110,13 @@ namespace Showcase.Editor
                 int frames = Mathf.RoundToInt(clock.duration * reel.fps);
                 Debug.Log($"[showcase] shot '{shot.name}' ({shot.Type}) {start:F2}s..{end:F2}s of the take, {frames} frames" +
                           (clock.impactAt >= 0f ? $", hit frozen at {clock.impactAt:F2}s" : ""));
+                // The scene removes a missed throw's target before the next episode: a shot that runs into that gap shows it vanish.
+                for (int f = 0; f < frames; f++)
+                    if (!subject.Target(clock.Scene(f / (float)reel.fps), out _))
+                    {
+                        Debug.LogWarning($"[showcase] shot '{shot.name}' has no target from {clock.Scene(f / (float)reel.fps):F2}s of the take");
+                        break;
+                    }
                 var still = ShotEvaluator.Evaluate(shot, clock.subject, start, 0f, start, end, reel.width / (float)reel.height);
                 Debug.Log($"[showcase] shot '{shot.name}' camera eye {still.position:F3} look {still.position + still.rotation * Vector3.forward * still.focusDistance:F3}");
                 for (int f = 0; f < frames; f++)
