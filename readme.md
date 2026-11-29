@@ -52,3 +52,5 @@ Be sure to right click on the ConfigManager in the editor and "Write out current
 Currently, the model is still unable to hit the target consistently, and doesn't converge to optimal performance on training runs. This could be solved with training with different hyperparameters or environmental parameters.
 
 <a id="citation1"></a>[1] https://github.com/AliBharwani/Drecon
+
+By [Clark Peng](https://clarkipeng.github.io)
