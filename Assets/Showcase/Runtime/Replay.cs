@@ -124,11 +124,11 @@ namespace Showcase
         public bool Target(float t, out Vector3 position) => Latest(targets, t, out position);
 
         /// <summary>Take seconds of the throw's last step with its target still in the scene (a miss's target can vanish
-        /// well before the episode ends). Scans forward from the release, as near the episode's end the next one's target
-        /// already counts.</summary>
+        /// well before the episode ends). Scans forward from the episode's start, where its target appears: not from the
+        /// release, which a fumbled ball never has, nor back from the end, where the next episode's target already counts.</summary>
         public float LastSeen(Throw th)
         {
-            int k = th.release;
+            int k = th.start;
             while (k < th.end && Target((k + 1) * take.stepSeconds, out _)) k++;
             return k * take.stepSeconds;
         }
