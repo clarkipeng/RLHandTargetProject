@@ -67,7 +67,7 @@ namespace Showcase
                 bool hit;
                 if (contactDistance > 0f && !(Latest(balls, end * take.stepSeconds, out _) && Target(end * take.stepSeconds, out _)))
                 {
-                    // The scene removed the ball before the episode ended (Clark's Playground waits for the next launch):
+                    // The scene removed the ball before the episode ended (a scene that waits for the next launch does):
                     // the hit is the first step after the release where the ball touches its target, and the throw ends there.
                     hit = false;
                     for (int k = release; k <= end && !hit; k++)

@@ -73,7 +73,8 @@ namespace Showcase.Editor
             try
             {
                 var reel = JsonUtility.FromJson<Reel>(File.ReadAllText(Arg("-reel", "Assets/Showcase/Reels/website.json")));
-                if (float.TryParse(Arg("-scale", "1"), out float scale) && scale != 1f)
+                float scale = FloatArg("-scale", 1f);
+                if (scale != 1f)
                 {
                     reel.width = Mathf.RoundToInt(reel.width * scale / 2) * 2;
                     reel.height = Mathf.RoundToInt(reel.height * scale / 2) * 2;
@@ -94,8 +95,18 @@ namespace Showcase.Editor
         {
             var (look, cam, dof, subject, stage) = Setup(take, lookName);
             using var puppets = new ReplayPuppets(take, look, null);
-            if (float.TryParse(Arg("-hit", ""), out float hit)) puppets.hitStrength = hit;
+            puppets.hitStrength = FloatArg("-hit", puppets.hitStrength);
             using var frame = new FrameAccumulator(reel.width, reel.height, cam);
+
+            // The scene removes a missed throw's target before the next episode: a shot that runs into that gap would show it
+            // vanish, so the render fails before it encodes anything.
+            foreach (var shot in reel.shots)
+            {
+                var clock = new ShotClock(shot, subject);
+                for (int f = 0, frames = Mathf.RoundToInt(clock.duration * reel.fps); f < frames; f++)
+                    if (!subject.Target(clock.Scene(f / (float)reel.fps), out _))
+                        throw new Exception($"shot '{shot.name}' has no target from {clock.Scene(f / (float)reel.fps):F2}s of the take: end it before the target vanishes");
+            }
 
             Process ffmpeg = videoPath != null ? StartEncoder(videoPath, reel) : null;
             var stream = ffmpeg?.StandardInput.BaseStream;
@@ -110,13 +121,6 @@ namespace Showcase.Editor
                 int frames = Mathf.RoundToInt(clock.duration * reel.fps);
                 Debug.Log($"[showcase] shot '{shot.name}' ({shot.Type}) {start:F2}s..{end:F2}s of the take, {frames} frames" +
                           (clock.impactAt >= 0f ? $", hit frozen at {clock.impactAt:F2}s" : ""));
-                // The scene removes a missed throw's target before the next episode: a shot that runs into that gap shows it vanish.
-                for (int f = 0; f < frames; f++)
-                    if (!subject.Target(clock.Scene(f / (float)reel.fps), out _))
-                    {
-                        Debug.LogWarning($"[showcase] shot '{shot.name}' has no target from {clock.Scene(f / (float)reel.fps):F2}s of the take");
-                        break;
-                    }
                 var still = ShotEvaluator.Evaluate(shot, clock.subject, start, 0f, start, end, reel.width / (float)reel.height);
                 Debug.Log($"[showcase] shot '{shot.name}' camera eye {still.position:F3} look {still.position + still.rotation * Vector3.forward * still.focusDistance:F3}");
                 for (int f = 0; f < frames; f++)
@@ -166,14 +170,14 @@ namespace Showcase.Editor
         {
             var (look, cam, dof, subject, stage) = Setup(take, lookName);
             using var puppets = new ReplayPuppets(take, look, null);
-            if (float.TryParse(Arg("-hit", ""), out float hit)) puppets.hitStrength = hit;
+            puppets.hitStrength = FloatArg("-hit", puppets.hitStrength);
             using var frame = new FrameAccumulator(width, height, cam);
             var clock = new ShotClock(shot, subject);
             float tau = u * clock.duration, t = clock.Scene(tau);
             var pose = ShotEvaluator.Evaluate(shot, clock.subject, t, u, clock.start, clock.sceneEnd, width / (float)height);
             Apply(cam, dof, pose, subject.ArmLength);
             puppets.Pose(t, pose.position, clock.Impact(tau), shot.trail, clock.focus);
-            if (float.TryParse(Arg("-debugAperture", ""), out float ap)) dof.aperture.Override(ap);
+            if (FloatArg("-debugAperture", 0f) is float ap && ap > 0f) dof.aperture.Override(ap);
             frame.Begin();
             for (int s = 0; s < subframes; s++) { stage.Jitter(s, subframes); frame.AddSubframe(s); }
             var live = VolumeManager.instance.stack.GetComponent<DepthOfField>();
@@ -237,6 +241,10 @@ namespace Showcase.Editor
             var p = Process.Start(new ProcessStartInfo(ffmpeg, args) { UseShellExecute = false, RedirectStandardInput = true });
             return p ?? throw new Exception("could not start ffmpeg");
         }
+
+        /// <summary>A number argument, read the same in every locale (a comma-decimal system would misread "0.5").</summary>
+        static float FloatArg(string name, float fallback) =>
+            float.TryParse(Arg(name, ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : fallback;
 
         static string Arg(string name, string fallback)
         {
