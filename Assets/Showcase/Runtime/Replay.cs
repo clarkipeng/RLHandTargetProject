@@ -123,6 +123,15 @@ namespace Showcase
         public bool Ball(float t, out Vector3 position) => Latest(balls, t, out position);
         public bool Target(float t, out Vector3 position) => Latest(targets, t, out position);
 
+        /// <summary>Take seconds of the throw's last step with its target still in the scene (a miss's target can vanish
+        /// well before the episode ends).</summary>
+        public float LastSeen(Throw th)
+        {
+            int k = th.end;
+            while (k > th.release && !Target(k * take.stepSeconds, out _)) k--;
+            return k * take.stepSeconds;
+        }
+
         bool Latest(TakeActor[] actors, float t, out Vector3 position)
         {
             float step = Step(t);
@@ -195,8 +204,8 @@ namespace Showcase
 
             bool holding = hit >= 0f && shot.hold > 0f;
             var ticks = new List<float>();
-            // duration 0: until the followed throw's episode ends, a step before its ball and target vanish
-            float until = shot.duration <= 0f && focus is TakeSubject.Throw own ? (own.end - 1) * take.StepSeconds : float.MaxValue;
+            // duration 0: until the followed throw's target leaves the scene, a step before it vanishes
+            float until = shot.duration <= 0f && focus is TakeSubject.Throw own ? take.LastSeen(own) - take.StepSeconds : float.MaxValue;
             float tau = 0f, x = start, limit = holding || until < float.MaxValue ? 60f : shot.duration;
             while (tau <= limit + 2f * Dt)
             {
