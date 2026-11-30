@@ -1,0 +1,57 @@
+{
+  "width": 2400,
+  "height": 1600,
+  "fps": 60,
+  "subframes": 16,
+  "shutter": 0.5,
+  "shots": [
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "arc13",
+      "index": 13,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 14,
+      "azimuth": 60,
+      "trail": 0.8,
+      "hold": 1.5
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "arc14",
+      "index": 14,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 14,
+      "azimuth": 60,
+      "trail": 0.8,
+      "hold": 1.5
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "arc17",
+      "index": 17,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 14,
+      "azimuth": 60,
+      "trail": 0.8,
+      "hold": 1.5
+    }
+  ]
+}

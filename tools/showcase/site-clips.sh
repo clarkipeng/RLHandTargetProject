@@ -2,11 +2,12 @@
 # Render the website's RL arm hover clip from scratch, resumably:
 #   tools/showcase/site-clips.sh [hit strength, default 0.5] [--preview]
 # 1. records each segment's take (seeded rollout of its policy) unless TAKES already holds it,
-# 2. replays each segment through its reel (Assets/Showcase/Reels), every one on the final take's stage,
+# 2. replays each segment through its reel (Assets/Showcase/Reels), every segment of a clip on the same stage take,
 # 3. crossfades the segments of each clip and encodes it for the site (1200x800, H.264, BT.709) into OUT.
 # Every step skips work whose inputs are unchanged (a content hash of the policy, reel and showcase code), so a rerun redoes only what changed.
 # --preview renders at quarter resolution with few sub-frames into OUT/preview, to check framing quickly.
 # OUT defaults to renders/site and TAKES to OUT/takes (TAKES=renders/l1 reuses takes recorded there).
+# ONLY="rl-01 rl-02" renders just those clips (and the segments they use).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -28,14 +29,18 @@ SEED=1
 FADE=0.25
 CALM=0.5   # seconds the clip holds its first frame: the site wants a calm first half second
 
-# Segment: reel name, policy (Assets/Trained Models/<policy>.onnx), take length in seconds.
-# rl-01..03 come from takes on the gaming PC: copy those takes into TAKES and their reels into Assets/Showcase/Reels,
-# then add a segment line for each and a clip line below.
+# Segment: reel name, policy (Assets/Trained Models/<policy>.onnx), take length in seconds, the policy whose take is the stage
+# (every segment of a clip shares one, so its cuts match).
+# rl-01..03 are throws of the no-squirt policy (docs/NATURAL.md): one 120 s take cycling the 24 held-out targets,
+# 38 episodes, 23 of them hits. A take recorded earlier is trusted as it is (no .key file yet).
 SEGMENTS="
-l1-early Drecon-501180 450
-l1-long Test11_throw 900
-l1-mid Test11_throw 900
-l1-final Target18_2 1800
+l1-early Drecon-501180 450 Target18_2
+l1-long Test11_throw 900 Target18_2
+l1-mid Test11_throw 900 Target18_2
+l1-final Target18_2 1800 Target18_2
+rl-01 Throw-6000026 120 Throw-6000026
+rl-02 Throw-6000026 120 Throw-6000026
+rl-03 Throw-6000026 120 Throw-6000026
 "
 # Clip: site file name, then its segments in order, crossfaded.
 # rl-learn: the untrained arm drops the ball, a mid run throws far over the target and then just over it,
@@ -44,8 +49,13 @@ l1-final Target18_2 1800
 # about half a second, so each segment's reel is a run of its policy's throws, one shot per episode.
 CLIPS="
 rl-learn l1-early l1-long l1-mid l1-final
+rl-01 rl-01
+rl-02 rl-02
+rl-03 rl-03
 "
-STAGE="$TAKES/Target18_2-s$SEED.take"   # one stage for every segment, so the cuts match
+ONLY="${ONLY:-}"
+[[ -n "$ONLY" ]] && CLIPS="$(grep -E "^(${ONLY// /|}) " <<< "$CLIPS")"
+NEEDED=" $(awk '{$1=""; print}' <<< "$CLIPS" | tr '\n' ' ') "   # the segments of the clips wanted
 
 # Each output keeps a .key file: the content hash of everything it was made from, so a change to a policy, a reel or the
 # code redoes exactly what depends on it (file times would not: a fresh checkout makes every input look new). A take is
@@ -54,9 +64,9 @@ key() { cat "$@" | sha256sum | cut -c1-16; }
 RECORD="$(key Assets/Showcase/Runtime/Take*.cs Assets/Showcase/Editor/RecordCommand.cs Assets/Training/Runtime/*.cs)"
 CODE="$(key Assets/Showcase/Runtime/*.cs Assets/Showcase/Editor/*.cs)"
 
-# 1. Record every take first: each segment renders on the final take's stage, so it must exist before any render.
-while read -r reel policy seconds; do
-  [[ -z "$reel" ]] && continue
+# 1. Record every take first: each segment renders on its stage take, so it must exist before any render.
+while read -r reel policy seconds stage; do
+  [[ "$NEEDED" != *" $reel "* ]] && continue
   take="$TAKES/$policy-s$SEED.take" model="Assets/Trained Models/$policy.onnx"
   want="$(key "$model" <(echo "$seconds $SEED $RECORD"))"
   [[ -f "$take" && "$(cat "$take.key" 2>/dev/null)" == "$want" ]] && continue
@@ -71,9 +81,9 @@ while read -r reel policy seconds; do
 done <<< "$SEGMENTS"
 
 # 2. Render each segment through its reel. The renderer fails before encoding if a shot runs into a vanished target.
-while read -r reel policy seconds; do
-  [[ -z "$reel" ]] && continue
-  take="$TAKES/$policy-s$SEED.take" clip="$OUT/$reel-hit$HIT.mp4" json="Assets/Showcase/Reels/$reel.json"
+while read -r reel policy seconds stage; do
+  [[ "$NEEDED" != *" $reel "* ]] && continue
+  take="$TAKES/$policy-s$SEED.take" STAGE="$TAKES/$stage-s$SEED.take" clip="$OUT/$reel-hit$HIT.mp4" json="Assets/Showcase/Reels/$reel.json"
   want="$(key "$json" "$take.key" "$STAGE.key" <(echo "$HIT ${PREVIEW[*]:-} $CODE"))"
   [[ -s "$clip" && "$(cat "$clip.key" 2>/dev/null)" == "$want" ]] && continue
   echo "== render $reel (hit $HIT)"

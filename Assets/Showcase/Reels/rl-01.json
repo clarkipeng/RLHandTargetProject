@@ -1,0 +1,57 @@
+{
+  "width": 2400,
+  "height": 1600,
+  "fps": 60,
+  "subframes": 16,
+  "shutter": 0.5,
+  "shots": [
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "lob20",
+      "index": 20,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 10,
+      "azimuth": 50,
+      "trail": 0.8,
+      "hold": 1.2
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "lob21",
+      "index": 21,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 10,
+      "azimuth": 50,
+      "trail": 0.8,
+      "hold": 1.2
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "lob22",
+      "index": 22,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 10,
+      "azimuth": 50,
+      "trail": 0.8,
+      "hold": 1.2
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "width": 2400,
+  "height": 1600,
+  "fps": 60,
+  "subframes": 16,
+  "shutter": 0.5,
+  "shots": [
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "far52",
+      "index": 15,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 12,
+      "azimuth": 40,
+      "trail": 0.5,
+      "hold": 1.5
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "mid40",
+      "index": 9,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 12,
+      "azimuth": 35,
+      "trail": 0.5,
+      "hold": 1.5
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "mid40b",
+      "index": 10,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 12,
+      "azimuth": 35,
+      "trail": 0.5,
+      "hold": 1.5
+    }
+  ]
+}
