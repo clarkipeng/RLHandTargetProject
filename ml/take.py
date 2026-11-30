@@ -30,8 +30,12 @@ class R:
 
 def load(path):
     r = R(open(path, "rb").read())
-    assert r.str() == "SHOWTAKE" and r.i32() == 1
-    t = {"step": r.f32(), "steps": r.i32(), "policy": r.str(), "episodes": r.ints(), "hits": r.ints(), "actors": []}
+    assert r.str() == "SHOWTAKE"
+    version = r.i32()
+    assert version in (1, 2), f"take version {version}"
+    t = {"step": r.f32(), "steps": r.i32(), "policy": r.str()}
+    t["gravity"] = r.f32() if version >= 2 else 9.81   # version 1 takes were recorded at the default gravity
+    t.update(episodes=r.ints(), hits=r.ints(), actors=[])
     for _ in range(r.i32()):
         a = {"id": r.i32(), "kind": KINDS[r.u8()]}
         a["parts"] = [r.str() for _ in range(r.i32())]

@@ -40,21 +40,25 @@ l1-final Target18_2 1800
 # Clip: site file name, then its segments in order, crossfaded.
 # rl-learn: the untrained arm drops the ball, a mid run throws far over the target and then just over it,
 # and the final policy grasps, winds up and hits, holding on the impact.
+# The renderer plays takes at real-gravity speed (about 5.4x the take's own time, see ShotClock), where one throw lasts
+# about half a second, so each segment's reel is a run of its policy's throws, one shot per episode.
 CLIPS="
 rl-learn l1-early l1-long l1-mid l1-final
 "
 STAGE="$TAKES/Target18_2-s$SEED.take"   # one stage for every segment, so the cuts match
 
 # Each output keeps a .key file: the content hash of everything it was made from, so a change to a policy, a reel or the
-# showcase code redoes exactly what depends on it (file times would not: a fresh checkout makes every input look new).
+# code redoes exactly what depends on it (file times would not: a fresh checkout makes every input look new). A take is
+# made by the recorder and the training scene it runs; a clip by its take and all of the showcase code.
 key() { cat "$@" | sha256sum | cut -c1-16; }
+RECORD="$(key Assets/Showcase/Runtime/Take*.cs Assets/Showcase/Editor/RecordCommand.cs Assets/Training/Runtime/*.cs)"
 CODE="$(key Assets/Showcase/Runtime/*.cs Assets/Showcase/Editor/*.cs)"
 
 # 1. Record every take first: each segment renders on the final take's stage, so it must exist before any render.
 while read -r reel policy seconds; do
   [[ -z "$reel" ]] && continue
   take="$TAKES/$policy-s$SEED.take" model="Assets/Trained Models/$policy.onnx"
-  want="$(key "$model" <(echo "$seconds $SEED $CODE"))"
+  want="$(key "$model" <(echo "$seconds $SEED $RECORD"))"
   [[ -f "$take" && "$(cat "$take.key" 2>/dev/null)" == "$want" ]] && continue
   # A take recorded before keys existed is trusted as-is (re-recording the final one takes most of an hour).
   [[ -f "$take" && ! -f "$take.key" ]] && { echo "$want" > "$take.key"; continue; }

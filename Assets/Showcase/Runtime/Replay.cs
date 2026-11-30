@@ -15,6 +15,7 @@ namespace Showcase
 
         public float ArmLength { get; }
         public float StepSeconds => take.stepSeconds;
+        public float Gravity => take.gravity;
 
         /// <summary>One episode of the take: the ball leaves the hand at release and the episode ends at end.</summary>
         public struct Throw { public int start, release, end; public bool hit; }
@@ -122,6 +123,16 @@ namespace Showcase
         public bool Ball(float t, out Vector3 position) => Latest(balls, t, out position);
         public bool Target(float t, out Vector3 position) => Latest(targets, t, out position);
 
+        /// <summary>Take seconds of the throw's last step with its target still in the scene (a miss's target can vanish
+        /// well before the episode ends). Scans forward from the episode's start, where its target appears: not from the
+        /// release, which a fumbled ball never has, nor back from the end, where the next episode's target already counts.</summary>
+        public float LastSeen(Throw th)
+        {
+            int k = th.start;
+            while (k < th.end && Target((k + 1) * take.stepSeconds, out _)) k++;
+            return k * take.stepSeconds;
+        }
+
         bool Latest(TakeActor[] actors, float t, out Vector3 position)
         {
             float step = Step(t);
@@ -150,6 +161,10 @@ namespace Showcase
     /// <summary>
     /// A shot's clock: maps seconds of output to seconds of the take. Plays slow around the followed throw's
     /// release and hit, and with a hold freezes the take on the hit while the impact effect keeps its own clock.
+    /// Real time: the arm is about 20.7 units long, so a take recorded at 9.81 units/s^2 played at its own speed reads as
+    /// a human arm in about 1/29 g. Played sqrt(9.81 arm length / (gravity armMeters)) times faster, a fall covers
+    /// armMeters-sized distances at 9.81 m/s^2 (exact for drag-free flight; the policy's motion is unchanged): 5.4x for
+    /// a take at 9.81, about 1x for one trained at real gravity (gravity_scale 27).
     /// </summary>
     public class ShotClock
     {
@@ -159,9 +174,12 @@ namespace Showcase
         public readonly float impactAt = -1f; // output seconds of the frozen hit (-1: no hold)
         public readonly TakeSubject.Throw? focus;
         public readonly ISubject subject;   // the take, clamped to the followed throw
+        public readonly float speed;        // seconds of the take per second of output outside the slow windows
 
-        public ShotClock(Shot shot, TakeSubject take)
+        /// <param name="armMeters">The real length the arm stands for (0.72: a human arm); 0 plays at the take's own speed.</param>
+        public ShotClock(Shot shot, TakeSubject take, float armMeters)
         {
+            speed = armMeters > 0f ? Mathf.Sqrt(9.81f * take.ArmLength / (take.Gravity * armMeters)) : 1f;
             start = take.AnchorTime(shot);
             focus = shot.follow == "own" ? take.ThrowAt(start) : take.ThrowFor(start);
             float release = -1f, hit = -1f, from = 0f, to = float.MaxValue;
@@ -182,15 +200,18 @@ namespace Showcase
                 float w = 0f;
                 if (release >= 0f && shot.slowRelease > 0f) w = Mathf.Max(w, Bump(x, release - shot.slowRelease, release + shot.slowRelease));
                 if (hit >= 0f && shot.slowHit > 0f) w = Mathf.Max(w, Bump(x, hit - shot.slowHit, hit + 1f));
-                return Mathf.Lerp(1f, Mathf.Clamp(shot.slow, 0.02f, 1f), w);
+                return speed * Mathf.Lerp(1f, Mathf.Clamp(shot.slow, 0.02f, 1f), w);
             }
 
             bool holding = hit >= 0f && shot.hold > 0f;
             var ticks = new List<float>();
-            float tau = 0f, x = start, limit = holding ? 60f : shot.duration;
+            // duration 0: until the followed throw's target leaves the scene, a step before it vanishes
+            float until = shot.duration <= 0f && focus is TakeSubject.Throw own ? take.LastSeen(own) - take.StepSeconds : float.MaxValue;
+            float tau = 0f, x = start, limit = holding || until < float.MaxValue ? 60f : shot.duration;
             while (tau <= limit + 2f * Dt)
             {
                 ticks.Add(x);
+                if (x >= until) { limit = tau; break; }
                 tau += Dt;
                 if (holding && impactAt < 0f && x >= hit) { impactAt = tau; limit = tau + shot.hold; }
                 if (impactAt >= 0f) continue;

@@ -39,7 +39,7 @@ namespace Showcase
         public string anchor = "hit"; // hit | release | episode | time
         public int index;             // which hit or episode
         public float offset = -3f;    // seconds relative to the anchor
-        public float duration = 5f;
+        public float duration = 5f;   // seconds of output; 0: until the followed throw's target leaves the scene
         public float fov = 30f;
         public float aperture = 4f;
         public float distance = 1f;   // multiplier on the shot's natural distance
@@ -52,7 +52,7 @@ namespace Showcase
                                       // shot and the target fill this fraction of the frame (0.7 = 70%); 0: the fixed span
 
         // Time: a shot follows one throw, the first whose hit is at or after the shot's start.
-        public float slow = 1f;        // playback rate inside the slow windows (0.2 = five times slower)
+        public float slow = 1f;        // playback rate inside the slow windows, relative to real time (0.2 = five times slower)
         public float slowRelease = 0f; // seconds of the take, either side of the release, played slow
         public float slowHit = 0f;     // seconds of the take before the hit played slow
         public float hold = 0f;        // seconds the frame freezes on the hit while the impact plays out;
