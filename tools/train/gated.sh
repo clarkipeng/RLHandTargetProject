@@ -2,19 +2,22 @@
 # Runs inside the PC's GPU gate (~/.agentworld/bin/gpu, which sets AGENTWORLD_GPU_JOB): starts the training command,
 # and at each new checkpoint of run <run_id> asks `gpu should-yield`. When a waiting job needs the room it sends the
 # trainer SIGINT (mlagents-learn saves and exits) and exits 75, so train.sh queues again and resumes.
+# The trainer starts with SIGINT at its default (a background job of a script, and anything this script inherits ignored,
+# would leave it ignored, and Python then never installs its handler) in its own process group (set -m), and gets SIGINT
+# as a group, like Ctrl+C, so nice and uv in between need not forward it.
 #   tools/train/gated.sh <run_id> <command...>        (cwd: ml/)
 RUN="$1"; shift
 steps() { ls -t "results/$RUN"/*/*-[0-9]*.onnx 2>/dev/null | head -1; }   # the newest checkpoint (training_status.json is written only at exit)
-"$@" & child=$!
-trap 'kill -INT $child 2>/dev/null' INT TERM HUP
+set -m; python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' "$@" & child=$!; set +m
+trap 'kill -INT -- -$child 2>/dev/null' INT TERM HUP
 seen="$(steps)"; yielded=0
 while kill -0 "$child" 2>/dev/null; do
-  sleep 30
+  sleep 30 & wait $!   # a trap runs at once, not after the sleep
   now="$(steps)"
   if [[ $yielded == 0 && "$now" != "$seen" ]]; then
     seen="$now"
     if "$HOME/.agentworld/bin/gpu" should-yield; then
-      echo "== checkpoint $now: yielding the GPU"; yielded=1; kill -INT "$child"
+      echo "== checkpoint $now: yielding the GPU"; yielded=1; kill -INT -- -"$child"
     fi
   fi
 done
