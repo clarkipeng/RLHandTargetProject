@@ -40,6 +40,8 @@ l1-final Target18_2 1800
 # Clip: site file name, then its segments in order, crossfaded.
 # rl-learn: the untrained arm drops the ball, a mid run throws far over the target and then just over it,
 # and the final policy grasps, winds up and hits, holding on the impact.
+# The renderer plays takes at real-gravity speed (about 5.4x the take's own time, see ShotClock), where one throw lasts
+# about half a second, so each segment's reel is a run of its policy's throws, one shot per episode.
 CLIPS="
 rl-learn l1-early l1-long l1-mid l1-final
 "

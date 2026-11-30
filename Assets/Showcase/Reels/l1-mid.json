@@ -24,7 +24,70 @@
       },
       "name": "mid78",
       "offset": 246.16,
-      "duration": 2.0
+      "duration": 0.52
+    },
+    {
+      "type": "Wide",
+      "anchor": "time",
+      "fov": 24,
+      "aperture": 8.0,
+      "trail": 0.6,
+      "follow": "own",
+      "eye": {
+        "x": -103.364,
+        "y": -18.38,
+        "z": -13.296
+      },
+      "look": {
+        "x": -5.481,
+        "y": -2.876,
+        "z": -14.348
+      },
+      "name": "mid78b",
+      "offset": 250.05,
+      "duration": 0.38
+    },
+    {
+      "type": "Wide",
+      "anchor": "time",
+      "fov": 24,
+      "aperture": 8.0,
+      "trail": 0.6,
+      "follow": "own",
+      "eye": {
+        "x": -103.364,
+        "y": -18.38,
+        "z": -13.296
+      },
+      "look": {
+        "x": -5.481,
+        "y": -2.876,
+        "z": -14.348
+      },
+      "name": "mid78c",
+      "offset": 253.05,
+      "duration": 0.48
+    },
+    {
+      "type": "Wide",
+      "anchor": "time",
+      "fov": 24,
+      "aperture": 8.0,
+      "trail": 0.6,
+      "follow": "own",
+      "eye": {
+        "x": -103.364,
+        "y": -18.38,
+        "z": -13.296
+      },
+      "look": {
+        "x": -5.481,
+        "y": -2.876,
+        "z": -14.348
+      },
+      "name": "mid78d",
+      "offset": 256.05,
+      "duration": 0.39
     }
   ]
 }

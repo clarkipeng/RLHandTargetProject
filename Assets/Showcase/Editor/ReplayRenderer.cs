@@ -102,7 +102,7 @@ namespace Showcase.Editor
             // vanish, so the render fails before it encodes anything.
             foreach (var shot in reel.shots)
             {
-                var clock = new ShotClock(shot, subject);
+                var clock = new ShotClock(shot, subject, ArmMeters);
                 for (int f = 0, frames = Mathf.RoundToInt(clock.duration * reel.fps); f < frames; f++)
                     if (!subject.Target(clock.Scene(f / (float)reel.fps), out _))
                         throw new Exception($"shot '{shot.name}' has no target from {clock.Scene(f / (float)reel.fps):F2}s of the take: end it before the target vanishes");
@@ -116,10 +116,10 @@ namespace Showcase.Editor
             var wall = Stopwatch.StartNew();
             foreach (var shot in reel.shots)
             {
-                var clock = new ShotClock(shot, subject);
+                var clock = new ShotClock(shot, subject, ArmMeters);
                 float start = clock.start, end = clock.sceneEnd;
                 int frames = Mathf.RoundToInt(clock.duration * reel.fps);
-                Debug.Log($"[showcase] shot '{shot.name}' ({shot.Type}) {start:F2}s..{end:F2}s of the take, {frames} frames" +
+                Debug.Log($"[showcase] shot '{shot.name}' ({shot.Type}) {start:F2}s..{end:F2}s of the take at {clock.speed:F2}x, {frames} frames" +
                           (clock.impactAt >= 0f ? $", hit frozen at {clock.impactAt:F2}s" : ""));
                 var still = ShotEvaluator.Evaluate(shot, clock.subject, start, 0f, start, end, reel.width / (float)reel.height);
                 Debug.Log($"[showcase] shot '{shot.name}' camera eye {still.position:F3} look {still.position + still.rotation * Vector3.forward * still.focusDistance:F3}");
@@ -172,7 +172,7 @@ namespace Showcase.Editor
             using var puppets = new ReplayPuppets(take, look, null);
             puppets.hitStrength = FloatArg("-hit", puppets.hitStrength);
             using var frame = new FrameAccumulator(width, height, cam);
-            var clock = new ShotClock(shot, subject);
+            var clock = new ShotClock(shot, subject, ArmMeters);
             float tau = u * clock.duration, t = clock.Scene(tau);
             var pose = ShotEvaluator.Evaluate(shot, clock.subject, t, u, clock.start, clock.sceneEnd, width / (float)height);
             Apply(cam, dof, pose, subject.ArmLength);
@@ -245,6 +245,9 @@ namespace Showcase.Editor
         /// <summary>A number argument, read the same in every locale (a comma-decimal system would misread "0.5").</summary>
         static float FloatArg(string name, float fallback) =>
             float.TryParse(Arg(name, ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : fallback;
+
+        /// <summary>-armMeters: the real length the arm stands for, which sets the playback speed (ShotClock); 0 plays the take's own time.</summary>
+        static float ArmMeters => FloatArg("-armMeters", 0.72f);
 
         static string Arg(string name, string fallback)
         {

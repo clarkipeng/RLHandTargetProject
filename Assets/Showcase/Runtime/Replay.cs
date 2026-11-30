@@ -150,6 +150,9 @@ namespace Showcase
     /// <summary>
     /// A shot's clock: maps seconds of output to seconds of the take. Plays slow around the followed throw's
     /// release and hit, and with a hold freezes the take on the hit while the impact effect keeps its own clock.
+    /// Real time: the take's gravity is 9.81 units/s^2 but its arm is about 20.7 units long, so played at the take's
+    /// own speed it reads as a human arm in about 1/29 g. Played sqrt(arm length / armMeters) times faster, a fall
+    /// covers armMeters-sized distances at 9.81 m/s^2 (exact for drag-free flight; the policy's motion is unchanged).
     /// </summary>
     public class ShotClock
     {
@@ -159,9 +162,12 @@ namespace Showcase
         public readonly float impactAt = -1f; // output seconds of the frozen hit (-1: no hold)
         public readonly TakeSubject.Throw? focus;
         public readonly ISubject subject;   // the take, clamped to the followed throw
+        public readonly float speed;        // seconds of the take per second of output outside the slow windows
 
-        public ShotClock(Shot shot, TakeSubject take)
+        /// <param name="armMeters">The real length the arm stands for (0.72: a human arm); 0 plays at the take's own speed.</param>
+        public ShotClock(Shot shot, TakeSubject take, float armMeters)
         {
+            speed = armMeters > 0f ? Mathf.Sqrt(take.ArmLength / armMeters) : 1f;
             start = take.AnchorTime(shot);
             focus = shot.follow == "own" ? take.ThrowAt(start) : take.ThrowFor(start);
             float release = -1f, hit = -1f, from = 0f, to = float.MaxValue;
@@ -182,7 +188,7 @@ namespace Showcase
                 float w = 0f;
                 if (release >= 0f && shot.slowRelease > 0f) w = Mathf.Max(w, Bump(x, release - shot.slowRelease, release + shot.slowRelease));
                 if (hit >= 0f && shot.slowHit > 0f) w = Mathf.Max(w, Bump(x, hit - shot.slowHit, hit + 1f));
-                return Mathf.Lerp(1f, Mathf.Clamp(shot.slow, 0.02f, 1f), w);
+                return speed * Mathf.Lerp(1f, Mathf.Clamp(shot.slow, 0.02f, 1f), w);
             }
 
             bool holding = hit >= 0f && shot.hold > 0f;

@@ -24,7 +24,70 @@
       },
       "name": "early112",
       "offset": 307.05,
-      "duration": 2.05
+      "duration": 0.39
+    },
+    {
+      "type": "Wide",
+      "anchor": "time",
+      "fov": 24,
+      "aperture": 8.0,
+      "trail": 0.6,
+      "follow": "own",
+      "eye": {
+        "x": -103.364,
+        "y": -18.38,
+        "z": -13.296
+      },
+      "look": {
+        "x": -5.481,
+        "y": -2.876,
+        "z": -14.348
+      },
+      "name": "early112b",
+      "offset": 310.05,
+      "duration": 0.36
+    },
+    {
+      "type": "Wide",
+      "anchor": "time",
+      "fov": 24,
+      "aperture": 8.0,
+      "trail": 0.6,
+      "follow": "own",
+      "eye": {
+        "x": -103.364,
+        "y": -18.38,
+        "z": -13.296
+      },
+      "look": {
+        "x": -5.481,
+        "y": -2.876,
+        "z": -14.348
+      },
+      "name": "early112c",
+      "offset": 313.05,
+      "duration": 0.27
+    },
+    {
+      "type": "Wide",
+      "anchor": "time",
+      "fov": 24,
+      "aperture": 8.0,
+      "trail": 0.6,
+      "follow": "own",
+      "eye": {
+        "x": -103.364,
+        "y": -18.38,
+        "z": -13.296
+      },
+      "look": {
+        "x": -5.481,
+        "y": -2.876,
+        "z": -14.348
+      },
+      "name": "early112d",
+      "offset": 315.05,
+      "duration": 0.4
     }
   ]
 }
