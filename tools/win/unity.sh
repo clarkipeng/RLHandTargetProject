@@ -7,7 +7,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 UNITY="${UNITY:-/mnt/c/Program Files/Unity/Hub/Editor/2022.3.62f3/Editor/Unity.exe}"
-PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+PS="${PS:-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe}"
 WIN_PROJECT="$("$ROOT/tools/win/sync.sh")"
 
 gfx=(-nographics)
@@ -23,8 +23,8 @@ for a in "$@"; do
 done
 [[ "$prev" != -logFile ]] || { echo "unity.sh: -logFile needs a path" >&2; exit 2; }
 
-WSL_FFMPEG="$(ls "$ROOT"/ml/.venv/lib/python3.10/site-packages/imageio_ffmpeg/binaries/ffmpeg-linux-* 2>/dev/null | head -1)"
-[[ -n "$WSL_FFMPEG" ]] && args+=(-wslFfmpeg "$WSL_FFMPEG")
+# Unity encodes through the ml environment's Linux ffmpeg; uv builds that environment first in a fresh worktree.
+args+=(-wslFfmpeg "$(UV_LINK_MODE=hardlink uv run -q --frozen --project "$ROOT/ml" python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')")
 "$UNITY" -batchmode ${gfx[@]+"${gfx[@]}"} -disable-audio -projectPath "$WIN_PROJECT" ${args[@]+"${args[@]}"} > "$log" &
 pid=$!
 sleep 3

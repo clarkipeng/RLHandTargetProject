@@ -1,0 +1,17 @@
+#!/bin/bash
+# win/unity.sh works in a fresh worktree (no ml/.venv yet): it hands Unity a real Linux ffmpeg for -wslFfmpeg,
+# passes -logFile -, and saves Unity's stdout at the requested log path. A stub stands in for Unity.exe and PowerShell.
+#   tools/win/test_unity.sh
+set -u
+SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+dir="$(mktemp -d)"; trap 'rm -rf "$dir"' EXIT
+mkdir -p "$dir/repo/tools/win" "$dir/repo/ml" "$dir/mirror"
+cp "$SRC/tools/win/unity.sh" "$SRC/tools/win/sync.sh" "$dir/repo/tools/win/"
+cp "$SRC/ml/pyproject.toml" "$SRC/ml/uv.lock" "$dir/repo/ml/"
+[[ -f "$SRC/ml/.python-version" ]] && cp "$SRC/ml/.python-version" "$dir/repo/ml/"
+printf '#!/bin/bash\nprintf "%%s\\n" "$@"\n' > "$dir/unity"; chmod +x "$dir/unity"
+UNITY="$dir/unity" PS=true WIN_ROOT="$dir/mirror" "$dir/repo/tools/win/unity.sh" -quit -logFile "$dir/logs/u.log" > "$dir/out" 2>&1
+rc=$?
+ff="$(grep -A1 -x -- -wslFfmpeg "$dir/logs/u.log" 2>/dev/null | tail -1)"
+if [[ $rc -eq 0 && -x "$ff" ]] && grep -qx -- - "$dir/logs/u.log"; then echo ok
+else echo "FAIL: rc=$rc, ffmpeg '${ff}'"; cat "$dir/out"; exit 1; fi
