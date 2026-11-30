@@ -7,7 +7,7 @@
   "shots": [
     {
       "type": "Wide",
-      "anchor": "time",
+      "anchor": "episode",
       "fov": 24,
       "aperture": 8.0,
       "trail": 0.6,
@@ -23,12 +23,13 @@
         "z": -14.348
       },
       "name": "long113",
-      "offset": 359.05,
-      "duration": 0.49
+      "offset": 0.04,
+      "duration": 0,
+      "index": 113
     },
     {
       "type": "Wide",
-      "anchor": "time",
+      "anchor": "episode",
       "fov": 24,
       "aperture": 8.0,
       "trail": 0.6,
@@ -44,12 +45,13 @@
         "z": -14.348
       },
       "name": "long113b",
-      "offset": 362.05,
-      "duration": 0.51
+      "offset": 0.04,
+      "duration": 0,
+      "index": 114
     },
     {
       "type": "Wide",
-      "anchor": "time",
+      "anchor": "episode",
       "fov": 24,
       "aperture": 8.0,
       "trail": 0.6,
@@ -65,12 +67,13 @@
         "z": -14.348
       },
       "name": "long113c",
-      "offset": 365.05,
-      "duration": 0.38
+      "offset": 0.04,
+      "duration": 0,
+      "index": 115
     },
     {
       "type": "Wide",
-      "anchor": "time",
+      "anchor": "episode",
       "fov": 24,
       "aperture": 8.0,
       "trail": 0.6,
@@ -86,8 +89,9 @@
         "z": -14.348
       },
       "name": "long113d",
-      "offset": 370.05,
-      "duration": 0.61
+      "offset": 0.04,
+      "duration": 0,
+      "index": 116
     }
   ]
 }

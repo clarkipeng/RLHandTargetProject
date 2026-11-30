@@ -39,7 +39,7 @@ namespace Showcase
         public string anchor = "hit"; // hit | release | episode | time
         public int index;             // which hit or episode
         public float offset = -3f;    // seconds relative to the anchor
-        public float duration = 5f;
+        public float duration = 5f;   // seconds of output; 0: until the followed throw's episode ends
         public float fov = 30f;
         public float aperture = 4f;
         public float distance = 1f;   // multiplier on the shot's natural distance

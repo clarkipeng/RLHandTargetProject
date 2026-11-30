@@ -195,10 +195,13 @@ namespace Showcase
 
             bool holding = hit >= 0f && shot.hold > 0f;
             var ticks = new List<float>();
-            float tau = 0f, x = start, limit = holding ? 60f : shot.duration;
+            // duration 0: until the followed throw's episode ends, a step before its ball and target vanish
+            float until = shot.duration <= 0f && focus is TakeSubject.Throw own ? (own.end - 1) * take.StepSeconds : float.MaxValue;
+            float tau = 0f, x = start, limit = holding || until < float.MaxValue ? 60f : shot.duration;
             while (tau <= limit + 2f * Dt)
             {
                 ticks.Add(x);
+                if (x >= until) { limit = tau; break; }
                 tau += Dt;
                 if (holding && impactAt < 0f && x >= hit) { impactAt = tau; limit = tau + shot.hold; }
                 if (impactAt >= 0f) continue;
