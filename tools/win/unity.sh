@@ -12,16 +12,21 @@ WIN_PROJECT="$("$ROOT/tools/win/sync.sh")"
 
 gfx=(-nographics)
 args=()
+log=/dev/stdout   # Unity writes its log to stdout (-logFile -), so a launch that fails before opening a log file still leaves its reason here
+prev=
 for a in "$@"; do
   if [[ "$a" == --graphics ]]; then gfx=()
+  elif [[ "$prev" == -logFile ]]; then mkdir -p "$(dirname "$a")"; log="$a"; args+=(-)
   elif [[ "$a" == /* ]]; then mkdir -p "$(dirname "$a")"; args+=("$(wslpath -w "$a")")
   else args+=("$a"); fi
+  prev="$a"
 done
+[[ "$prev" != -logFile ]] || { echo "unity.sh: -logFile needs a path" >&2; exit 2; }
 
 WSL_FFMPEG="$(ls "$ROOT"/ml/.venv/lib/python3.10/site-packages/imageio_ffmpeg/binaries/ffmpeg-linux-* 2>/dev/null | head -1)"
 [[ -n "$WSL_FFMPEG" ]] && args+=(-wslFfmpeg "$WSL_FFMPEG")
-"$UNITY" -batchmode ${gfx[@]+"${gfx[@]}"} -disable-audio -projectPath "$WIN_PROJECT" ${args[@]+"${args[@]}"} &
+"$UNITY" -batchmode ${gfx[@]+"${gfx[@]}"} -disable-audio -projectPath "$WIN_PROJECT" ${args[@]+"${args[@]}"} > "$log" &
 pid=$!
 sleep 3
 "$PS" -NoProfile -Command 'Get-Process Unity -ErrorAction SilentlyContinue | % { $_.PriorityClass = "BelowNormal" }' >/dev/null 2>&1 || true
-wait $pid
+wait $pid || { rc=$?; echo "unity.sh: Unity exited $rc; last lines of its log:" >&2; [[ "$log" == /dev/stdout ]] || tail -15 "$log" >&2; exit $rc; }
