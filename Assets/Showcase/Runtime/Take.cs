@@ -56,9 +56,10 @@ namespace Showcase
     public class Take
     {
         const string Magic = "SHOWTAKE";
-        const int Version = 1;
+        const int Version = 2;  // 2 adds gravity; a version 1 take was recorded at the default 9.81
 
         public float stepSeconds;
+        public float gravity = 9.81f;   // downward acceleration of the recorded scene, units/s^2
         public int stepCount;
         public string policy = "";
         public readonly List<TakeActor> actors = new List<TakeActor>();
@@ -76,6 +77,7 @@ namespace Showcase
             w.Write(stepSeconds);
             w.Write(stepCount);
             w.Write(policy);
+            w.Write(gravity);
             WriteInts(w, episodeStarts);
             WriteInts(w, hitSteps);
             w.Write(actors.Count);
@@ -104,8 +106,9 @@ namespace Showcase
             using var r = new BinaryReader(File.OpenRead(path));
             if (r.ReadString() != Magic) throw new IOException($"{path} is not a showcase take");
             int version = r.ReadInt32();
-            if (version != Version) throw new IOException($"{path} has take version {version}, expected {Version}");
+            if (version < 1 || version > Version) throw new IOException($"{path} has take version {version}, expected {Version}");
             var take = new Take { stepSeconds = r.ReadSingle(), stepCount = r.ReadInt32(), policy = r.ReadString() };
+            if (version >= 2) take.gravity = r.ReadSingle();
             ReadInts(r, take.episodeStarts);
             ReadInts(r, take.hitSteps);
             int actorCount = r.ReadInt32();

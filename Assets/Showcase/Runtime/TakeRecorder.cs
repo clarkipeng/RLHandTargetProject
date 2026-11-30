@@ -48,7 +48,7 @@ namespace Showcase
             return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         }
 
-        void Start() => take.stepSeconds = Time.fixedDeltaTime;
+        void Start() { take.stepSeconds = Time.fixedDeltaTime; take.gravity = -Physics.gravity.y; }
 
         void FixedUpdate()
         {
