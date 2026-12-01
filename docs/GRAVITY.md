@@ -23,6 +23,7 @@ What stays in real time is the decision rate (30 Hz) and the action smoothing, s
 |---|---|---|---|
 | `gravity_real` | `far_elbow` | ×1.5 → ×27 over 8 lessons (×1.5 every 0.75M), real from 5.25M | 10M |
 | `gravity_real2` | `gravity_real` | ×27 | 10M |
+| `gravity_energy` | `gravity_real` | ×27, with `energy_cost 7` | 10M |
 
 `gravity_real` anneals gravity on a fixed schedule (`measure: progress`): it advances whether or not the policy has caught up.
 Mean training reward fell from ~1.0 before the ramp to 0.18 at 6M and was back to 0.32 at 10M.
@@ -31,14 +32,20 @@ Mean training reward fell from ~1.0 before the ramp to 0.18 at 6M and was back t
 
 Held-out set (240 throws, 8 arenas, deterministic), at real gravity (`gravity_scale 27`, `froude 1`):
 
-| Policy | Hits | 30 / 44 / 58 / 70 band | Mean throw distance (30 / 44 / 58 / 70) |
-|---|---|---|---|
-| `far_elbow` (no gravity training) | **0 / 240** | 0 / 0 / 0 / 0% | 21 / 15 / 16 / 13 |
-| `gravity_real` 10M | **49 / 240 (20%)** | 74 / 5 / 0 / 0% | 26 / 22 / 17 / 14 |
-| `gravity_real2` | pending | | |
+| Policy | Hits | 30 / 44 / 58 / 70 band | Mean throw distance (30 / 44 / 58 / 70) | Energy |
+|---|---|---|---|---|
+| `far_elbow` (no gravity training) | **0 / 240** | 0 / 0 / 0 / 0% | 21 / 15 / 16 / 13 | |
+| `gravity_real` 10M | **49 / 240 (20%)** | 74 / 5 / 0 / 0% | 26 / 22 / 17 / 14 | 0.042 |
+| `gravity_real2` 10M | **87 / 240 (36%)** | 79 / 52 / 12 / 0% | 26 / 36 / 21 / 14 | 0.047 |
+| `gravity_energy` 10M | pending | | | |
 
 For scale, `far_elbow` at its own (1/27) gravity hits 63% of the same set (`docs/FAR.md`).
-At real gravity the near targets are hit, but throws carry 14–17 units against targets 58–70 out: the policy has not yet relearned a throw with the power and timing the far bands need.
+At real gravity `gravity_real` hit the near targets, but its throws carried 14–17 units against targets 58–70 out.
+Ten more million steps at real gravity (`gravity_real2`) took the 44 band from 5% to 52% and began the 58 band (12%); the 70 band is still out of reach.
+
+Energy is the arm's work per episode as a fraction of full power × seconds: |torque × joint speed| over each joint's torque cap × speed cap, averaged over shoulder, elbow and wrist (`Task/Energy`, `energy` in the eval row).
+The PI, 2026-12-01: "penalize energy, the arm has too much power right now. and because of that it doesn't look natural".
+`energy_cost` charges it as reward; `gravity_energy` sets 7, which costs 0.3 at `gravity_real`'s 0.042, and is otherwise `gravity_real2`.
 
 ## Evaluating
 
@@ -50,4 +57,4 @@ uv run --project ml python ml/eval.py ml/results/gravity_real/Throw/Throw-100000
 uv run --project ml python ml/eval.py ml/results/far_elbow/Throw/Throw-8000035.onnx --episodes 240 --arenas 8 --set froude=1 --set gravity_scale=27
 ```
 
-Runs: `tools/train/train.sh gravity_real --init far_elbow --gpu --config gravity_real.yaml`, then `tools/train/train.sh gravity_real2 --init gravity_real --gpu --config gravity_real2.yaml`.
+Runs: `tools/train/train.sh gravity_real --init far_elbow --gpu --config gravity_real.yaml`, then `tools/train/train.sh gravity_real2 --init gravity_real --gpu --config gravity_real2.yaml` and `tools/train/train.sh gravity_energy --init gravity_real --gpu --config gravity_energy.yaml`.
