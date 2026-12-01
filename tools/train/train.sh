@@ -31,6 +31,15 @@ if [[ $BUILD == 1 || ! -f "$PLAYER" ]]; then
   echo "== build the training player"
   tools/train/build.sh || exit 1
 fi
+# Each run trains on its own copy of the player, taken at its first launch (or with --build): the shared build is
+# rebuilt by any worktree, and a player built without this branch's terms would train without them and say nothing.
+RUN_PLAYER="$WIN_ROOT/Builds/runs/$RUN"
+if [[ $BUILD == 1 || ! -f "$RUN_PLAYER/Throw.exe" ]]; then
+  rm -rf "$RUN_PLAYER"; mkdir -p "$RUN_PLAYER"
+  cp -a "$(dirname "$PLAYER")"/{Throw.exe,Throw_Data,MonoBleedingEdge,UnityPlayer.dll} "$RUN_PLAYER/"
+  echo "player copied to $RUN_PLAYER"
+fi
+PLAYER="$RUN_PLAYER/Throw.exe"
 mkdir -p ml/results/logs
 "$ROOT/tools/win/keepawake.sh" # Windows Modern Standby would freeze the players overnight
 export THROW_PLAYER="$PLAYER" THROW_ARENAS="$ARENAS"
