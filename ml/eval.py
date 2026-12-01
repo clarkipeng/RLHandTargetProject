@@ -184,7 +184,9 @@ def main():
         except Exception: pass
     if a.take:
         import take as takefile
-        stray = takefile.stray_hits(takefile.load(take))
+        t = takefile.load(take)
+        takefile.check_gravity(t)
+        stray = takefile.stray_hits(t)
         if stray: sys.exit(f"take {take}: hits at steps {stray} are not at the end of an episode (the recorder flagged grazes)")
         print(json.dumps({"take": str(take), "episodes": len(returns), "hits": int((np.array(returns) > HIT_RETURN).sum())}))
         return 0

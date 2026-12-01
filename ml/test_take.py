@@ -25,4 +25,21 @@ assert load(header(2, 264.87))["policy"] == "p"
 t = {"episodes": [0, 100, 200], "steps": 300}
 assert take.stray_hits({**t, "hits": [99, 299]}) == []
 assert take.stray_hits({**t, "hits": [99, 150, 372 - 100]}) == [150, 272]
+
+
+def fall_take(header_gravity, g=264.87, n=60):
+    """A v2 take with one ball in free fall at g, its header saying header_gravity."""
+    dt = 1 / 240
+    y = [100 - 0.5 * g * (k * dt) ** 2 for k in range(n)]
+    b = bytes([8]) + b"SHOWTAKE" + struct.pack("<ifi", 2, dt, n) + bytes([1]) + b"p" + struct.pack("<f", header_gravity)
+    b += struct.pack("<iii", 0, 0, 1)
+    b += struct.pack("<i", 1) + bytes([1]) + struct.pack("<i", 1) + bytes([0]) + struct.pack("<iiBi", 0, -1, 0, n)
+    for v in y: b += struct.pack("<10f", 0, v, 0, 0, 0, 0, 1, 1, 1, 1)
+    return load(b)
+
+
+take.check_gravity(fall_take(264.87))   # honest header passes
+try: take.check_gravity(fall_take(9.81))   # the recorder read gravity before the agents set it
+except ValueError: pass
+else: raise AssertionError("a take whose balls fall at 264.87 but whose header says 9.81 passed")
 print("ok")
