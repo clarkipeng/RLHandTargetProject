@@ -93,9 +93,12 @@ def summarize(rows):
 
 
 def run_params(onnx):
-    """{name: value} of the run's constant environment parameters, at each curriculum's last lesson; {} without a config."""
+    """{name: value} of the run's constant environment parameters, at each curriculum's last lesson; {} for a policy outside
+    a run (no run_logs beside it, e.g. Assets/Trained Models). A run without its configuration.yaml refuses, never defaults."""
     cfg = Path(onnx).resolve().parent.parent / "configuration.yaml"
-    if not cfg.exists(): return {}
+    if not cfg.exists():
+        if (cfg.parent / "run_logs").is_dir(): sys.exit(f"{cfg} is missing: restore it from ml/config/<run>.yaml before evaluating")
+        return {}
     run = yaml.safe_load(cfg.read_text())
     if not isinstance(run, dict): sys.exit(f"{cfg} is empty or truncated: restore it from ml/config/<run>.yaml before evaluating")
     out = {}
