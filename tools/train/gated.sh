@@ -5,16 +5,18 @@
 # The trainer starts with SIGINT at its default (a background job of a script, and anything this script inherits ignored,
 # would leave it ignored, and Python then never installs its handler) in its own process group (set -m), and gets SIGINT
 # as a group, like Ctrl+C, so nice and uv in between need not forward it.
-#   tools/train/gated.sh <run_id> <command...>        (cwd: ml/)
-RUN="$1"; shift
+# The checkpoint at <max_steps> is the run's last: the trainer is already finishing, so it never yields there.
+#   tools/train/gated.sh <run_id> <max_steps> <command...>        (cwd: ml/)
+RUN="$1"; MAX="$2"; shift 2
 steps() { ls -t "results/$RUN"/*/*-[0-9]*.onnx 2>/dev/null | head -1; }   # the newest checkpoint (training_status.json is written only at exit)
 set -m; python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' "$@" & child=$!; set +m
 trap 'kill -INT -- -$child 2>/dev/null' INT TERM HUP
 seen="$(steps)"; yielded=0
 while kill -0 "$child" 2>/dev/null; do
-  sleep 30 & wait $!   # a trap runs at once, not after the sleep
+  sleep "${GATED_POLL:-30}" & wait $!   # a trap runs at once, not after the sleep
   now="$(steps)"
-  if [[ $yielded == 0 && "$now" != "$seen" ]]; then
+  step="${now##*-}"; step="${step%.onnx}"
+  if [[ $yielded == 0 && "$now" != "$seen" ]] && (( ${step:-0} < MAX )); then
     seen="$now"
     if "$HOME/.agentworld/bin/gpu" should-yield; then
       echo "== checkpoint $now: yielding the GPU"; yielded=1; kill -INT -- -"$child"

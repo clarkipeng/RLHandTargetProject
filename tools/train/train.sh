@@ -35,7 +35,10 @@ mkdir -p ml/results/logs
 "$ROOT/tools/win/keepawake.sh" # Windows Modern Standby would freeze the players overnight
 export THROW_PLAYER="$PLAYER" THROW_ARENAS="$ARENAS"
 GPU=()
-if [[ $DEVICE == cuda ]]; then GPU=("$HOME/.agentworld/bin/gpu" --vram "${GPU_VRAM:-1G}" --ram "${GPU_RAM:-2G}" "$ROOT/tools/train/gated.sh" "$RUN"); fi
+if [[ $DEVICE == cuda ]]; then
+  MAX_STEPS="$(awk '/max_steps:/{printf "%d", $2; exit}' "ml/config/$CONFIG")"
+  GPU=("$HOME/.agentworld/bin/gpu" --vram "${GPU_VRAM:-1G}" --ram "${GPU_RAM:-2G}" "$ROOT/tools/train/gated.sh" "$RUN" "${MAX_STEPS:?no max_steps in ml/config/$CONFIG}")
+fi
 
 chunk() {   # one mlagents-learn run; the arguments are its resume flags (--resume, --initialize-from <run>, or none)
   cd "$ROOT"
@@ -69,14 +72,6 @@ PY
     rc=0; chunk ${flags[@]+"${flags[@]}"} || rc=$?
     # 75 is gated.sh's: the run gave the GPU up at a checkpoint, so queue and resume. Anything else (finished, stopped, crashed) ends it.
     [[ ${GPU[0]:-} && $rc == 75 ]] || exit $rc
-    # A yield asked for at the final checkpoint is not one: the run had already finished.
-    python3 - "$ROOT/ml/config/$CONFIG" "$ROOT/ml/results/$RUN/run_logs/training_status.json" <<'PY' && exit 0
-import json, re, sys
-try:
-    goal = int(float(re.search(r"max_steps:\s*([0-9.e+]+)", open(sys.argv[1]).read()).group(1)))
-    sys.exit(0 if json.load(open(sys.argv[2]))["Throw"]["checkpoints"][-1]["steps"] >= goal else 1)
-except Exception: sys.exit(1)
-PY
     echo "== queueing for the GPU to resume"; flags=(--resume)
   done
 ) >> "ml/results/logs/$RUN.log" 2>&1 < /dev/null &

@@ -9,7 +9,9 @@ Appends one JSON line per checkpoint to results/<run>/eval.jsonl (or --out) and 
 held-out distance (25, 33, 42, 52), and per-throw means from the player's [eval] log lines (throw distance, release
 speed, each joint group's share of the release speed, peak joint speed and acceleration, backswing and wind-up time).
 --limits old runs the arm of PR #6 (no torque or speed caps); the default is the capped arm (ArmLimits in ThrowAgent.cs).
---set k=v sets any other environment parameter (e.g. torque_wrist=100 for a strength sweep).
+The player gets the run's own environment parameters first (results/<run>/configuration.yaml, each one's last curriculum lesson),
+so a policy is evaluated on the arm it trained on (pose_relative, froude, gravity_scale, ...); eval's own settings come next.
+--set k=v overrides any environment parameter (e.g. torque_wrist=100 for a strength sweep).
 With --take, the player also records the rollout for the replay renderer (one arena).
 """
 import argparse, json, os, re, sys, time
@@ -17,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
+import yaml
 from mlagents_envs.environment import UnityEnvironment
 from mlagents_envs.base_env import ActionTuple
 from mlagents_envs.side_channel.environment_parameters_channel import EnvironmentParametersChannel
@@ -85,6 +88,22 @@ def summarize(rows):
     return out
 
 
+def run_params(onnx):
+    """{name: value} of the run's constant environment parameters, at each curriculum's last lesson; {} without a config."""
+    cfg = Path(onnx).resolve().parent.parent / "configuration.yaml"
+    if not cfg.exists(): return {}
+    run = yaml.safe_load(cfg.read_text())
+    if not isinstance(run, dict): sys.exit(f"{cfg} is empty or truncated: restore it from ml/config/<run>.yaml before evaluating")
+    out = {}
+    for k, p in (run.get("environment_parameters") or {}).items():
+        v = p["curriculum"][-1]["value"] if isinstance(p, dict) and "curriculum" in p else p
+        if isinstance(v, dict):
+            if v.get("sampler_type") != "constant": continue
+            v = v["sampler_parameters"]["value"]
+        out[k] = float(v)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("onnx")
@@ -121,6 +140,9 @@ def main():
                            additional_args=args + ["-logFile", str(log)], timeout_wait=120)
     engine.set_configuration_parameters(time_scale=20.0 if a.take else 50.0, target_frame_rate=-1, capture_frame_rate=0)
     show_lesson = a.take and a.lesson is not None
+    trained = run_params(onnx)
+    for k, v in trained.items():
+        params.set_float_parameter(k, v)
     params.set_float_parameter("eval_target", -1.0 if show_lesson else -2.0)
     params.set_float_parameter("lesson", float(a.lesson) if show_lesson else 5.0)
     params.set_float_parameter("target_motion", a.motion)
@@ -162,7 +184,7 @@ def main():
     row = {"checkpoint": onnx.name, "step": int(m.group(1)) if m else None, "episodes": len(returns),
            "hits": hits, "hit_rate": hits / len(returns), "mean_return": float(returns.mean()),
            "seconds": round(time.time() - t0, 1), "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-           "limits": a.limits, "set": a.set, "tag": a.tag}
+           "limits": a.limits, "set": a.set, "run_params": trained, "tag": a.tag}
     if log.exists():
         row.update(summarize(parse_log(log)[:want]))
     if not a.take:
