@@ -24,7 +24,7 @@ namespace Showcase
         readonly Dictionary<int, (TakeActor actor, Transform root, Transform[] parts)> live =
             new Dictionary<int, (TakeActor, Transform, Transform[])>();
         readonly Dictionary<Agent, int> episodesSeen = new Dictionary<Agent, int>();
-        readonly HashSet<int> ballsOnTarget = new HashSet<int>(); // balls whose hitTarget flag was set last sample
+        readonly Dictionary<Training.ThrowAgent, int> hitsSeen = new Dictionary<Training.ThrowAgent, int>();
         int step;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -66,8 +66,22 @@ namespace Showcase
             {
                 if (!agent.isActiveAndEnabled) continue;
                 episodesSeen.TryGetValue(agent, out int seen);
-                if (step == 0 || agent.CompletedEpisodes != seen) take.episodeStarts.Add(step);
+                bool boundary = step == 0 || agent.CompletedEpisodes != seen;
+                if (boundary) take.episodeStarts.Add(step);
                 episodesSeen[agent] = agent.CompletedEpisodes;
+                // A hit is the agent's own verdict (ball touching its target), and it ends the episode: the hit belongs to the
+                // episode that just ended, so it lands on that episode's last step. The ball's hitTarget flag is a physics
+                // contact, which also fires on a graze that the episode survives and is reset before the recorder sees a real hit.
+                if (agent is Training.ThrowAgent throwAgent)
+                {
+                    hitsSeen.TryGetValue(throwAgent, out int hits);
+                    if (throwAgent.HitCount != hits)
+                    {
+                        take.hitSteps.Add(boundary ? step - 1 : step);
+                        MarkHit(throwAgent.LastHitPosition);
+                        hitsSeen[throwAgent] = throwAgent.HitCount;
+                    }
+                }
             }
         }
 
@@ -115,27 +129,20 @@ namespace Showcase
                     frame[i] = new PartPose { position = t.position, rotation = t.rotation, scale = t.lossyScale };
                 }
                 entry.actor.frames.Add(frame);
-
-                // A hit is the flag's rising edge: training arenas reuse one ball for every episode.
-                bool onTarget = entry.actor.kind == ActorKind.Ball && entry.root.GetComponent<ProjectileScript>().hitTarget;
-                if (!onTarget) ballsOnTarget.Remove(id);
-                else if (ballsOnTarget.Add(id))
-                {
-                    entry.actor.hit = true;
-                    take.hitSteps.Add(step);
-                    MarkNearestTargetHit(entry.root.position);
-                }
             }
             foreach (var id in dead) live.Remove(id);
         }
 
-        void MarkNearestTargetHit(Vector3 ballPosition)
+        void MarkHit(Vector3 ballPosition)
         {
-            var target = live.Values
-                .Where(e => e.actor.kind == ActorKind.Target && e.root != null)
-                .OrderBy(e => (e.root.position - ballPosition).sqrMagnitude)
-                .FirstOrDefault();
-            if (target.actor != null) target.actor.hit = true;
+            foreach (var kind in new[] { ActorKind.Ball, ActorKind.Target })
+            {
+                var nearest = live.Values
+                    .Where(e => e.actor.kind == kind && e.root != null)
+                    .OrderBy(e => (e.root.position - ballPosition).sqrMagnitude)
+                    .FirstOrDefault();
+                if (nearest.actor != null) nearest.actor.hit = true;
+            }
         }
 
         static string RelativePath(Transform root, Transform t)

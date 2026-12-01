@@ -46,6 +46,9 @@ namespace Training
         readonly HashSet<Collider> thumbOrPalm = new HashSet<Collider>();
 
         Rigidbody ball;
+        /// <summary>Hits scored since the agent was enabled (never reset): the take recorder reads it, since a hit's own episode reset clears every per-episode flag.</summary>
+        public int HitCount { get; private set; }
+        public Vector3 LastHitPosition { get; private set; } // world position of the ball at the last hit
         float ballRadius;
         BallContacts contacts;
         GameObject target;
@@ -794,6 +797,8 @@ namespace Training
                 if (gap <= 0f)
                 {
                     hit = true;
+                    HitCount++;
+                    LastHitPosition = ball.position;
                     var script = ball.GetComponent<ProjectileScript>();
                     if (script) script.hitTarget = true;
                     AddReward(0.5f);
