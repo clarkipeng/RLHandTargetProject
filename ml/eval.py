@@ -9,7 +9,9 @@ Appends one JSON line per checkpoint to results/<run>/eval.jsonl (or --out) and 
 held-out distance (25, 33, 42, 52), and per-throw means from the player's [eval] log lines (throw distance, release
 speed, each joint group's share of the release speed, peak joint speed and acceleration, backswing and wind-up time).
 --limits old runs the arm of PR #6 (no torque or speed caps); the default is the capped arm (ArmLimits in ThrowAgent.cs).
---set k=v sets any other environment parameter (e.g. torque_wrist=100 for a strength sweep).
+The player gets the run's own environment parameters first (results/<run>/configuration.yaml, each one's last curriculum lesson),
+so a policy is evaluated on the arm it trained on (pose_relative, froude, gravity_scale, ...); eval's own settings come next.
+--set k=v overrides any environment parameter (e.g. torque_wrist=100 for a strength sweep).
 With --take, the player also records the rollout for the replay renderer (one arena).
 """
 import argparse, json, os, re, sys, time
@@ -17,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
+import yaml
 from mlagents_envs.environment import UnityEnvironment
 from mlagents_envs.base_env import ActionTuple
 from mlagents_envs.side_channel.environment_parameters_channel import EnvironmentParametersChannel
@@ -28,7 +31,7 @@ HIT_RETURN = 1.2
 GROUPS = ["shoulder", "elbow", "wrist", "fingers"]
 LINE = re.compile(r"\[eval\] target (\d+) hit (\d) grasp (\d) lift (\d) throw (\d) gap (\S+) dist (\S+) thrown (\S+) vrel (\S+) "
                   r"backswing (\S+) windup (\S+) share (\S+) speed (\S+) accel (\S+) torque (\S+)"
-                  r"(?: pkc (\S+) pkp (\S+) pkt (\S+) over (\S+) fwd (\S+))?(?: sspeed (\S+))?(?: wspeed (\S+))?(?: gov (\S+))?")
+                  r"(?: pkc (\S+) pkp (\S+) pkt (\S+) over (\S+) fwd (\S+))?(?: sspeed (\S+))?(?: wspeed (\S+))?(?: gov (\S+))?(?: energy (\S+))?")
 
 
 def parse_log(path):
@@ -50,6 +53,8 @@ def parse_log(path):
             rows[-1]["wspeed"] = vec(g[21])
         if g[22] is not None:  # physics steps the speed governor held each group
             rows[-1]["gov"] = vec(g[22])
+        if g[23] is not None:  # the episode's arm work as a fraction of full power x seconds (energy_cost's measure)
+            rows[-1]["energy"] = float(g[23])
     return rows
 
 
@@ -62,6 +67,8 @@ def summarize(rows):
                                   "thrown": float(np.mean([r["thrown"] for r in b if r["throw"]] or [0]))}
     if rows:
         out.update({k + "_rate": sum(r[k] for r in rows) / len(rows) for k in ("grasp", "lift", "throw")})
+        if "energy" in rows[0]:
+            out["energy"] = float(np.mean([r["energy"] for r in rows]))
     t = [r for r in rows if r["throw"]]
     if t:
         mean = lambda k: float(np.mean([r[k] for r in t]))
@@ -82,6 +89,25 @@ def summarize(rows):
                 out.update(throw_peak=vmean("wspeed"), throw_peak_max={n: float(max(r["wspeed"][i] for r in t)) for i, n in enumerate(GROUPS)},
                            throw_peak_p90=vmax("wspeed"))
             out.update(peak_sustained=vmean("sspeed"), peak_sustained_max={n: float(max(r["sspeed"][i] for r in t)) for i, n in enumerate(GROUPS)})
+    return out
+
+
+def run_params(onnx):
+    """{name: value} of the run's constant environment parameters, at each curriculum's last lesson; {} for a policy outside
+    a run (no run_logs beside it, e.g. Assets/Trained Models). A run without its configuration.yaml refuses, never defaults."""
+    cfg = Path(onnx).resolve().parent.parent / "configuration.yaml"
+    if not cfg.exists():
+        if (cfg.parent / "run_logs").is_dir(): sys.exit(f"{cfg} is missing: restore it from ml/config/<run>.yaml before evaluating")
+        return {}
+    run = yaml.safe_load(cfg.read_text())
+    if not isinstance(run, dict): sys.exit(f"{cfg} is empty or truncated: restore it from ml/config/<run>.yaml before evaluating")
+    out = {}
+    for k, p in (run.get("environment_parameters") or {}).items():
+        v = p["curriculum"][-1]["value"] if isinstance(p, dict) and "curriculum" in p else p
+        if isinstance(v, dict):
+            if v.get("sampler_type") != "constant": continue
+            v = v["sampler_parameters"]["value"]
+        out[k] = float(v)
     return out
 
 
@@ -121,6 +147,9 @@ def main():
                            additional_args=args + ["-logFile", str(log)], timeout_wait=120)
     engine.set_configuration_parameters(time_scale=20.0 if a.take else 50.0, target_frame_rate=-1, capture_frame_rate=0)
     show_lesson = a.take and a.lesson is not None
+    trained = run_params(onnx)
+    for k, v in trained.items():
+        params.set_float_parameter(k, v)
     params.set_float_parameter("eval_target", -1.0 if show_lesson else -2.0)
     params.set_float_parameter("lesson", float(a.lesson) if show_lesson else 5.0)
     params.set_float_parameter("target_motion", a.motion)
@@ -162,7 +191,7 @@ def main():
     row = {"checkpoint": onnx.name, "step": int(m.group(1)) if m else None, "episodes": len(returns),
            "hits": hits, "hit_rate": hits / len(returns), "mean_return": float(returns.mean()),
            "seconds": round(time.time() - t0, 1), "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-           "limits": a.limits, "set": a.set, "tag": a.tag}
+           "limits": a.limits, "set": a.set, "run_params": trained, "tag": a.tag}
     if log.exists():
         row.update(summarize(parse_log(log)[:want]))
     if not a.take:

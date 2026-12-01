@@ -81,7 +81,8 @@ namespace Training
         bool enforceSpeed, governor, predictiveClamp;
         readonly float[] clampOut = new float[32];   // each drive's joint velocity (rad/s) as the clamp left it last step
         int driveMode;              // drive_mode 1 (default): velocity servo; 0: PR #8's position drive with the explicit curve
-        float servoGain;
+        float[] defaultMaxAngular;
+        float servoGain, tempo = 1f;   // tempo: sqrt(gravity_scale) with froude 1, else 1
         float[] baseStiffness, baseDamping;   // each drive's own gains (SimCharController sets them in Start), read at the first step
         int traceSteps;
         float governorBand = 0.95f;
@@ -118,6 +119,10 @@ namespace Training
         public const int HoldSettleSteps = 3;     // the first steps of the setup: the ball ignores the hand, the fingers stay open
         // Natural-motion variants (docs/WINDUP.md, round 2); each default leaves training as it was.
         float actionRateCost = 1e-4f;             // action_rate_cost: per decision, times the summed squared change of the drive targets
+        // energy_cost (PI, 2026-12-01: "penalize energy, the arm has too much power right now"): per second, times the arm's
+        // mechanical power |torque x joint speed| as a fraction of each joint's cap (torque cap x speed cap), shoulder..wrist, the
+        // whole episode. The caps scale with froude, so the cost reads the same at every gravity. energy: this episode's integral.
+        float energyCost, energy;
         float effortCost;                         // effort_cost: per second of held ball, times the mean (shoulder..wrist torque / cap)^2
         float sequenceBonus;                      // sequence_bonus: at release, times the share of proximal-to-distal peak orderings
         float squirtCost;                         // squirt_cost: at release, times the share of the ball's speed it had relative to
@@ -247,6 +252,15 @@ namespace Training
             evalTarget = e == -2 ? (arenaIndex + evalEpisodes++ * arenaCount) % TargetSampler.HeldOutCount : e;
             if (evalTarget >= 0) lesson = TargetSampler.FinalLesson;
             ArmLimits.Read(p, driveGroup, torqueCap, speedCap);
+            // gravity_scale (default 1): the world's gravity is 9.81 x this. The arm is 20.7 units long, so at 1 a unit is ~3.6 cm and
+            // the ball falls at 1/27 of real gravity for an arm this size (a slow, floaty flight); gravity_scale 27 is real.
+            // froude 1: the arm keeps pace with gravity (Froude scaling): speed caps and the servo gain x sqrt(g), torques x g, so
+            // every throw keeps its shape and runs sqrt(g) times faster. Velocity observations are divided by sqrt(g), so the
+            // policy sees the same numbers; the 30 Hz decisions and the action smoothing stay in real time, which is what makes
+            // a higher gravity harder.
+            float gScale = Mathf.Max(0.1f, p.GetWithDefault("gravity_scale", 1f));
+            tempo = p.GetWithDefault("froude", 0f) > 0.5f ? Mathf.Sqrt(gScale) : 1f;
+            for (int i = 0; i < speedCap.Length; i++) { speedCap[i] *= tempo; torqueCap[i] *= tempo * tempo; }
             // joint_lo_<i> / joint_hi_<i> (degrees): a narrower physical range for drive i, e.g. a human wrist. Actions still map
             // over the prefab's range (a fine-tuned policy keeps its meaning); a target past the new limit presses on it.
             for (int i = 0; i < drives.Count; i++)
@@ -262,6 +276,13 @@ namespace Training
             // into moving the arm and the ball rather than holding the arm up.
             bool armGravity = p.GetWithDefault("arm_gravity", 0f) > 0.5f;
             foreach (var b in bodies) b.useGravity = armGravity;
+            // PhysX caps every link's angular speed (ArticulationBody.maxAngularVelocity); a faster arm (froude) needs it raised alike.
+            defaultMaxAngular ??= bodies.Select(b => b.maxAngularVelocity).ToArray();
+            for (int k = 0; k < bodies.Length; k++) bodies[k].maxAngularVelocity = defaultMaxAngular[k] * tempo;
+            // ball_mass (default 2): without froude, set it to 2 / gravity_scale to keep the ball's weight, which the capped
+            // shoulder can barely hold out at arm's length, unchanged (with froude the torques grow with gravity instead).
+            Physics.gravity = new Vector3(0f, -9.81f * gScale, 0f);
+            ball.mass = Mathf.Max(0.02f, p.GetWithDefault("ball_mass", 2f));
             float enforce = p.GetWithDefault("speed_enforce", 1f);
             enforceSpeed = enforce > 0.5f && torqueCap.Any(t => t > 0f);
             governor = enforce > 1.5f && enforceSpeed;   // speed_enforce 2: the in-step governor too (it costs the PR #8 policy its grasp)
@@ -273,7 +294,7 @@ namespace Training
                 dofBodies[k].maxJointVelocity = enforceSpeed ? cap : defaultMaxJointVelocity[k];
             }
             driveMode = Mathf.RoundToInt(p.GetWithDefault("drive_mode", 1f));
-            servoGain = p.GetWithDefault("servo_gain", 10f);
+            servoGain = p.GetWithDefault("servo_gain", 10f) * tempo;
             governorBand = p.GetWithDefault("governor_band", 0.95f);
             traceSteps = arenaIndex == 0 && evalEpisodes <= 1 ? Mathf.RoundToInt(p.GetWithDefault("trace_steps", 0f)) : 0;
             // Contact onset: PhysX pushes a penetrating 0.05-mass finger link out of the 2-mass ball at whatever speed it takes
@@ -293,6 +314,7 @@ namespace Training
             heldClose = Mathf.Clamp(p.GetWithDefault("held_close", -1f), -1f, 1f);
             actionRateCost = p.GetWithDefault("action_rate_cost", 1e-4f);
             effortCost = p.GetWithDefault("effort_cost", 0f);
+            energyCost = p.GetWithDefault("energy_cost", 0f);
             sequenceBonus = p.GetWithDefault("sequence_bonus", 0f);
             squirtCost = p.GetWithDefault("squirt_cost", 0f);
             elbowBonus = p.GetWithDefault("elbow_bonus", 0f);
@@ -369,7 +391,7 @@ namespace Training
             System.Array.Clear(recentStep, 0, recentStep.Length); System.Array.Clear(windowPeak, 0, windowPeak.Length);
             System.Array.Clear(governed, 0, governed.Length); System.Array.Clear(previousVelocity, 0, previousVelocity.Length); System.Array.Clear(peakSustained, 0, peakSustained.Length);
             for (int i = 0; i < drives.Count; i++) lastPosition[i] = JointValue(drives[i].body.jointPosition, drives[i].body, drives[i].axis);
-            heldSpeed = releaseSpeed = backswing = windupTime = forwardSwing = 0f;
+            heldSpeed = releaseSpeed = backswing = windupTime = forwardSwing = energy = 0f;
             System.Array.Clear(overCap, 0, overCap.Length); System.Array.Clear(peakStep, 0, peakStep.Length);
             System.Array.Clear(peakContact, 0, peakContact.Length); System.Array.Clear(peakPushing, 0, peakPushing.Length);
             probeBest = probeBestHigh = probeBestSpeed = -1f; probeBestStep = probeHistoryAtBest = 0;
@@ -410,13 +432,13 @@ namespace Training
             {
                 sensor.AddObservation((t.position - shoulder) / Scale);
                 var ab = t.GetComponent<ArticulationBody>();
-                sensor.AddObservation(ab.velocity / Scale);
+                sensor.AddObservation(ab.velocity / (Scale * tempo));
             }
             foreach (var (body, axis, _, _) in drives) sensor.AddObservation(JointValue(body.jointPosition, body, axis));
-            foreach (var (body, axis, _, _) in drives) sensor.AddObservation(0.1f * JointValue(body.jointVelocity, body, axis));
+            foreach (var (body, axis, _, _) in drives) sensor.AddObservation(0.1f / tempo * JointValue(body.jointVelocity, body, axis));
             sensor.AddObservation(smoothed);
             sensor.AddObservation(Local(ball.position) / Scale);
-            sensor.AddObservation(ball.velocity / Scale);
+            sensor.AddObservation(ball.velocity / (Scale * tempo));
             sensor.AddObservation((ball.position - Grip) / Scale);
             sensor.AddObservation(targetPos / Scale);
             sensor.AddObservation(targetRadius / Scale);
@@ -676,6 +698,22 @@ namespace Training
             // Held start: the ball starts lifted; letting go at any time after the setup is a throw, however bad.
             if (startHeld && !probe && steps > HoldSetupSteps) everLifted = everGrasped = true;
 
+            {
+                float w = 0f; int n3 = 0;
+                for (int i = 0; i < drives.Count; i++)
+                {
+                    if (driveGroup[i] >= ArmLimits.Groups - 1 || torqueCap[i] <= 0f || speedCap[i] <= 0f) continue;
+                    var (jb, jaxis, _, _) = drives[i];
+                    w += Mathf.Abs(JointValue(jb.driveForce, jb, jaxis) * JointValue(jb.jointVelocity, jb, jaxis)) / (torqueCap[i] * speedCap[i]);
+                    n3++;
+                }
+                if (n3 > 0)
+                {
+                    float de = w / n3 * Time.fixedDeltaTime;
+                    energy += de;
+                    if (energyCost > 0f) AddReward(-energyCost * de);
+                }
+            }
             if (!thrown && effortCost > 0f)
             {
                 // Effort: squared torque as a fraction of each arm joint's cap, the fingers excepted (they only hold the ball).
@@ -946,6 +984,7 @@ namespace Training
             stats.Add("Task/Throw", thrown ? 1f : 0f);
             stats.Add("Task/Hit", hit ? 1f : 0f);
             stats.Add("Task/Success", success ? 1f : 0f);
+            stats.Add("Task/Energy", energy);
             stats.Add("Task/Lesson", lesson);
             if (lesson == TargetSampler.FinalLesson && evalTarget < 0)
             {
@@ -972,7 +1011,8 @@ namespace Training
                     + $" share {G(share, "0.000")} speed {G(peakSpeed, "0")} accel {G(peakAccel, "0")} torque {G(peakTorque, "0")}"
                     + $" pkc {G(peakContact.Select(c => c ? 1f : 0f).ToArray(), "0")} pkp {G(peakPushing.Select(c => c ? 1f : 0f).ToArray(), "0")}"
                     + $" pkt {G(peakStep.Select(t => (float)(t - releaseStep)).ToArray(), "0")} over {G(overCap.Select(c => (float)c).ToArray(), "0")}"
-                    + System.FormattableString.Invariant($" fwd {forwardSwing:0.0}") + $" sspeed {G(peakSustained, "0")} wspeed {G(windowPeak, "0")} gov {G(governed.Select(c => (float)c).ToArray(), "0")}");
+                    + System.FormattableString.Invariant($" fwd {forwardSwing:0.0}") + $" sspeed {G(peakSustained, "0")} wspeed {G(windowPeak, "0")} gov {G(governed.Select(c => (float)c).ToArray(), "0")}"
+                    + System.FormattableString.Invariant($" energy {energy:0.0000}"));
             }
             if (interrupted) EpisodeInterrupted(); else EndEpisode();
         }
