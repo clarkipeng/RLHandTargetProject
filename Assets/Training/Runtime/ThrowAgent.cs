@@ -703,8 +703,8 @@ namespace Training
                 for (int i = 0; i < drives.Count; i++)
                 {
                     if (driveGroup[i] >= ArmLimits.Groups - 1 || torqueCap[i] <= 0f || speedCap[i] <= 0f) continue;
-                    var (b, axis, _, _) = drives[i];
-                    w += Mathf.Abs(JointValue(b.driveForce, b, axis) * JointValue(b.jointVelocity, b, axis)) / (torqueCap[i] * speedCap[i]);
+                    var (jb, jaxis, _, _) = drives[i];
+                    w += Mathf.Abs(JointValue(jb.driveForce, jb, jaxis) * JointValue(jb.jointVelocity, jb, jaxis)) / (torqueCap[i] * speedCap[i]);
                     n3++;
                 }
                 if (n3 > 0)
