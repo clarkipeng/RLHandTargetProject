@@ -31,7 +31,7 @@ HIT_RETURN = 1.2
 GROUPS = ["shoulder", "elbow", "wrist", "fingers"]
 LINE = re.compile(r"\[eval\] target (\d+) hit (\d) grasp (\d) lift (\d) throw (\d) gap (\S+) dist (\S+) thrown (\S+) vrel (\S+) "
                   r"backswing (\S+) windup (\S+) share (\S+) speed (\S+) accel (\S+) torque (\S+)"
-                  r"(?: pkc (\S+) pkp (\S+) pkt (\S+) over (\S+) fwd (\S+))?(?: sspeed (\S+))?(?: wspeed (\S+))?(?: gov (\S+))?")
+                  r"(?: pkc (\S+) pkp (\S+) pkt (\S+) over (\S+) fwd (\S+))?(?: sspeed (\S+))?(?: wspeed (\S+))?(?: gov (\S+))?(?: energy (\S+))?")
 
 
 def parse_log(path):
@@ -53,6 +53,8 @@ def parse_log(path):
             rows[-1]["wspeed"] = vec(g[21])
         if g[22] is not None:  # physics steps the speed governor held each group
             rows[-1]["gov"] = vec(g[22])
+        if g[23] is not None:  # the episode's arm work as a fraction of full power x seconds (energy_cost's measure)
+            rows[-1]["energy"] = float(g[23])
     return rows
 
 
@@ -65,6 +67,8 @@ def summarize(rows):
                                   "thrown": float(np.mean([r["thrown"] for r in b if r["throw"]] or [0]))}
     if rows:
         out.update({k + "_rate": sum(r[k] for r in rows) / len(rows) for k in ("grasp", "lift", "throw")})
+        if "energy" in rows[0]:
+            out["energy"] = float(np.mean([r["energy"] for r in rows]))
     t = [r for r in rows if r["throw"]]
     if t:
         mean = lambda k: float(np.mean([r[k] for r in t]))
