@@ -38,9 +38,9 @@ l1-early Drecon-501180 450 Target18_2
 l1-long Test11_throw 900 Target18_2
 l1-mid Test11_throw 900 Target18_2
 l1-final Target18_2 1800 Target18_2
-rl-01 Throw-6000026 120 Throw-6000026
-rl-02 Throw-6000026 120 Throw-6000026
-rl-03 Throw-6000026 120 Throw-6000026
+rl-01-throws Throw-6000026 120 Throw-6000026
+rl-02-throws Throw-6000026 120 Throw-6000026
+rl-03-throws Throw-6000026 120 Throw-6000026
 "
 # Clip: site file name, then its segments in order, crossfaded.
 # rl-learn: the untrained arm drops the ball, a mid run throws far over the target and then just over it,
@@ -49,9 +49,9 @@ rl-03 Throw-6000026 120 Throw-6000026
 # about half a second, so each segment's reel is a run of its policy's throws, one shot per episode.
 CLIPS="
 rl-learn l1-early l1-long l1-mid l1-final
-rl-01 rl-01
-rl-02 rl-02
-rl-03 rl-03
+rl-01 rl-01-throws
+rl-02 rl-02-throws
+rl-03 rl-03-throws
 "
 ONLY="${ONLY:-}"
 [[ -n "$ONLY" ]] && CLIPS="$(grep -E "^(${ONLY// /|}) " <<< "$CLIPS")"
@@ -66,7 +66,7 @@ CODE="$(key Assets/Showcase/Runtime/*.cs Assets/Showcase/Editor/*.cs)"
 
 # 1. Record every take first: each segment renders on its stage take, so it must exist before any render.
 while read -r reel policy seconds stage; do
-  [[ "$NEEDED" != *" $reel "* ]] && continue
+  [[ -z "$reel" || "$NEEDED" != *" $reel "* ]] && continue
   take="$TAKES/$policy-s$SEED.take" model="Assets/Trained Models/$policy.onnx"
   want="$(key "$model" <(echo "$seconds $SEED $RECORD"))"
   [[ -f "$take" && "$(cat "$take.key" 2>/dev/null)" == "$want" ]] && continue
@@ -82,7 +82,7 @@ done <<< "$SEGMENTS"
 
 # 2. Render each segment through its reel. The renderer fails before encoding if a shot runs into a vanished target.
 while read -r reel policy seconds stage; do
-  [[ "$NEEDED" != *" $reel "* ]] && continue
+  [[ -z "$reel" || "$NEEDED" != *" $reel "* ]] && continue
   take="$TAKES/$policy-s$SEED.take" STAGE="$TAKES/$stage-s$SEED.take" clip="$OUT/$reel-hit$HIT.mp4" json="Assets/Showcase/Reels/$reel.json"
   want="$(key "$json" "$take.key" "$STAGE.key" <(echo "$HIT ${PREVIEW[*]:-} $CODE"))"
   [[ -s "$clip" && "$(cat "$clip.key" 2>/dev/null)" == "$want" ]] && continue
