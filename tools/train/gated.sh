@@ -1,6 +1,6 @@
 #!/bin/bash
-# Runs inside the PC's GPU gate (~/.agentworld/bin/gpu, which sets AGENTWORLD_GPU_JOB): starts the training command,
-# and at each new checkpoint of run <run_id> asks `gpu should-yield`. When a waiting job needs the room it sends the
+# Runs inside the machine queue (`~/.agentworld/bin/heavy --vram`): starts the training command,
+# and at each new checkpoint of run <run_id> asks `heavy should-yield`. When a waiting job needs the room it sends the
 # trainer SIGINT (mlagents-learn saves and exits) and exits 75, so train.sh queues again and resumes.
 # The trainer starts with SIGINT at its default (a background job of a script, and anything this script inherits ignored,
 # would leave it ignored, and Python then never installs its handler) in its own process group (set -m).
@@ -20,7 +20,7 @@ while kill -0 "$child" 2>/dev/null; do
   step="${now##*-}"; step="${step%.onnx}"
   if [[ $yielded == 0 && "$now" != "$seen" ]] && (( ${step:-0} < MAX )); then
     seen="$now"
-    if "$HOME/.agentworld/bin/gpu" should-yield; then
+    if "$HOME/.agentworld/bin/heavy" should-yield; then
       echo "== checkpoint $now: yielding the GPU"; yielded=1; kill -INT "$child"
     fi
   fi

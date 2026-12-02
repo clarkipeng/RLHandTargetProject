@@ -2,7 +2,7 @@
 
 - Unity runs only in batchmode (`-batchmode -nographics` for builds and training, `-batchmode` with a render target for captures).
   Never open the Unity editor or any window on the PI's screen.
-- Run Unity through the machine queue (`~/.agentworld/bin/heavy` on the Mac, `~/.agentworld/bin/gpu` on the PC) via `tools/unity.sh` or `tools/win/unity.sh`, which take no lock of their own.
+- Run Unity through the machine queue (`~/.agentworld/bin/heavy` on both machines) via `tools/unity.sh` or `tools/win/unity.sh`, which take no lock of their own.
 - Python side: `uv` environment in `ml/`, pinned.
   TensorBoard (`tools/train/board.sh`) and the showcase site (`tools/showcase/serve.sh`) are served on `$AGENTWORLD_SEAT_PORT`.
 - Land work as PRs into `main` with clips or stills in the PR; rebase right before merging, then squash-merge.
