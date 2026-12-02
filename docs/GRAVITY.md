@@ -37,7 +37,7 @@ Held-out set (240 throws, 8 arenas, deterministic), at real gravity (`gravity_sc
 | `far_elbow` (no gravity training) | **0 / 240** | 0 / 0 / 0 / 0% | 21 / 15 / 16 / 13 | |
 | `gravity_real` 10M | **49 / 240 (20%)** | 74 / 5 / 0 / 0% | 26 / 22 / 17 / 14 | 0.042 |
 | `gravity_real2` 10M | **87 / 240 (36%)** | 79 / 52 / 12 / 0% | 26 / 36 / 21 / 14 | 0.047 |
-| `gravity_energy` 10M | pending | | | |
+| `gravity_energy` 10M | **72 / 240 (30%)** | 73 / 44 / 0 / 0% | 27 / 33 / 14 / 14 | 0.037 |
 
 For scale, `far_elbow` at its own (1/27) gravity hits 63% of the same set (`docs/FAR.md`).
 At real gravity `gravity_real` hit the near targets, but its throws carried 14–17 units against targets 58–70 out.
@@ -46,6 +46,8 @@ Ten more million steps at real gravity (`gravity_real2`) took the 44 band from 5
 Energy is the arm's work per episode as a fraction of full power × seconds: |torque × joint speed| over each joint's torque cap × speed cap, averaged over shoulder, elbow and wrist (`Task/Energy`, `energy` in the eval row).
 The PI, 2026-12-01: "penalize energy, the arm has too much power right now. and because of that it doesn't look natural".
 `energy_cost` charges it as reward; `gravity_energy` sets 7, which costs 0.3 at `gravity_real`'s 0.042, and is otherwise `gravity_real2`.
+It spends 22% less energy than `gravity_real2` (0.037 against 0.047), with release speed 50 against 54, and hits 72 against 87 of 240: the 30 and 44 bands nearly hold (73% and 44%), and the 58 band, which `gravity_real2` had begun (12%), is lost.
+Side by side on the same 44-unit target (left `gravity_real2`, right `gravity_energy`): [energy.mp4](media/energy/energy.mp4), stills [sheet.jpg](media/energy/sheet.jpg).
 
 ## Evaluating
 
