@@ -2,7 +2,9 @@
 # Headless PPO training of the throw curriculum on this PC: Windows training players, Linux mlagents-learn.
 #   tools/train/train.sh <run_id> [--build] [--resume] [--envs 6] [--arenas 8]
 # Builds the Windows player when it is missing (or with --build), then runs mlagents-learn in the background.
-# With --gpu it runs under the machine queue (~/.agentworld/bin/heavy --vram, asking GPU_VRAM / GPU_RAM, default 1G / 2G):
+# The trainer's network always runs on the CPU: this 256x3 net trains no slower there (tools/train/bench_trainer.py), and the
+# CUDA context alone held about 1 GB of host memory (RSS 1.86 GB on cuda, 0.88 GB on cpu) and a slice of the card.
+# With --gpu it runs under the machine queue (~/.agentworld/bin/heavy --ram, asking TRAIN_RAM, default 2G):
 # at each checkpoint tools/train/gated.sh asks the queue whether a waiting job needs the room, and if so the trainer
 # saves and exits and the run queues again and resumes from that checkpoint.
 # Watch it: tail -f ml/results/logs/<run_id>.log ; TensorBoard: tools/train/board.sh
@@ -11,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 RUN="${1:?usage: train.sh <run_id> [--build] [--resume | --init <run>] [--envs N] [--arenas N] [--gpu] [--config throw.yaml] [--base-port 5005]}"; shift
 # Memory: each player is about 110 MB; 12 environments keep the project under about 3 GB.
-BUILD=0; RESUME=(); ENVS=12; ARENAS=8; DEVICE=cpu; PROJECT=(); CONFIG=throw.yaml; PORT=5005
+BUILD=0; RESUME=(); ENVS=12; ARENAS=8; QUEUE=0; PROJECT=(); CONFIG=throw.yaml; PORT=5005
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build) BUILD=1 ;;
@@ -21,7 +23,7 @@ while [[ $# -gt 0 ]]; do
     --arenas) ARENAS="$2"; shift ;;
     --config) CONFIG="$2"; shift ;;          # another file in ml/config (e.g. throw_windup_bonus.yaml)
     --base-port) PORT="$2"; shift ;;         # a second run at the same time needs its own ports
-    --gpu) DEVICE=cuda; PROJECT=(--project gpu) ;;   # PyTorch with CUDA from ml/gpu (the RTX 5070 does the policy updates)
+    --gpu) QUEUE=1; PROJECT=(--project gpu) ;;   # the shared queue and checkpoint gate, with the pinned PyTorch of ml/gpu
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac; shift
 done
@@ -44,9 +46,9 @@ mkdir -p ml/results/logs
 "$ROOT/tools/win/keepawake.sh" # Windows Modern Standby would freeze the players overnight
 export THROW_PLAYER="$PLAYER" THROW_ARENAS="$ARENAS"
 GPU=()
-if [[ $DEVICE == cuda ]]; then
+if [[ $QUEUE == 1 ]]; then
   MAX_STEPS="$(awk '/max_steps:/{printf "%d", $2; exit}' "ml/config/$CONFIG")"
-  GPU=("$HOME/.agentworld/bin/heavy" --vram "${GPU_VRAM:-1G}" --ram "${GPU_RAM:-2G}" -- "$ROOT/tools/train/gated.sh" "$RUN" "${MAX_STEPS:?no max_steps in ml/config/$CONFIG}")
+  GPU=("$HOME/.agentworld/bin/heavy" --ram "${TRAIN_RAM:-2G}" -- "$ROOT/tools/train/gated.sh" "$RUN" "${MAX_STEPS:?no max_steps in ml/config/$CONFIG}")
 fi
 
 chunk() {   # one mlagents-learn run; the arguments are its resume flags (--resume, --initialize-from <run>, or none)
@@ -72,7 +74,7 @@ PY
       'Get-Process Throw -ErrorAction SilentlyContinue | % { $_.PriorityClass = "BelowNormal" }' >/dev/null 2>&1 ) &
   cd ml
   ${GPU[@]+"${GPU[@]}"} nice -n 5 uv run ${PROJECT[@]+"${PROJECT[@]}"} mlagents-learn "config/$CONFIG" --base-port "$PORT" \
-    --env ../tools/train/player --num-envs "$ENVS" --run-id "$RUN" --results-dir results --torch-device "$DEVICE" "$@"
+    --env ../tools/train/player --num-envs "$ENVS" --run-id "$RUN" --results-dir results --torch-device cpu "$@"
 }
 
 (
