@@ -133,7 +133,7 @@ A shoulder/elbow sweep found the strength where a direct swing falls short:
 | 2000 / 1000 | 14% | lift 64%; mean throw on the 52 targets is 47 (short) |
 
 **Round 2** (run `windup03`) uses 2000 / 1000.
-It was initialised from `windup02` and trained 12M steps on the GPU (`train.sh --gpu`, 12 players × 8 arenas, about 6M steps per hour).
+It was initialised from `windup02` and trained 12M steps on the GPU (`train.sh`, 12 players × 8 arenas, about 6M steps per hour).
 
 ### The distance ramp
 
@@ -222,8 +222,8 @@ No acceleration or jerk penalty was added: with the torque-speed caps, the shoul
 ## Commands
 
 ```
-tools/train/train.sh windup03 --init windup02 --gpu        # capped arm, distance ramp
-tools/train/train.sh windup03 --resume --gpu               # resumes at the last logged reach
+tools/train/train.sh windup03 --init windup02        # capped arm, distance ramp
+tools/train/train.sh windup03 --resume               # resumes at the last logged reach
 uv run --project ml python ml/eval.py <policy.onnx> --episodes 240 [--limits old] [--set torque_elbow=1500] --out compare.jsonl --tag "..."
 uv run --project ml python ml/compare.py ml/results/windup/compare.jsonl joints.png [--table]
 uv run --project ml python ml/chart.py ml/results/windup03 stages.png ml/results/windup03/stages.jsonl
@@ -235,8 +235,8 @@ LEARN_TARGET=20 LEARN_SECONDS=12 tools/train/learn.sh out.mp4 "1M, reach 26=ml/r
 Round 2:
 
 ```
-tools/train/train.sh windup13 --gpu --config throw_held_ramp.yaml      # held start, forward pose, ramp 18 -> 72
-tools/train/train.sh windup13 --resume --gpu --config throw_held_ramp.yaml
+tools/train/train.sh windup13 --config throw_held_ramp.yaml      # held start, forward pose, ramp 18 -> 72
+tools/train/train.sh windup13 --resume --config throw_held_ramp.yaml
 uv run --project ml python ml/probe.py ...                              # direct vs wind-up carry (results/windup2/probe.jsonl)
 uv run --project ml python ml/eval.py ml/results/windup13/Throw/Throw-39999954.onnx --episodes 240 --arenas 8 \
     --set start_held=1 --set ped_y=-14.5 --set pose_relative=1 --set speed_predict=1

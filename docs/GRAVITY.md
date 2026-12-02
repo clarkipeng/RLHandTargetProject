@@ -59,4 +59,4 @@ uv run --project ml python ml/eval.py ml/results/gravity_real/Throw/Throw-100000
 uv run --project ml python ml/eval.py ml/results/far_elbow/Throw/Throw-8000035.onnx --episodes 240 --arenas 8 --set froude=1 --set gravity_scale=27
 ```
 
-Runs: `tools/train/train.sh gravity_real --init far_elbow --gpu --config gravity_real.yaml`, then `tools/train/train.sh gravity_real2 --init gravity_real --gpu --config gravity_real2.yaml` and `tools/train/train.sh gravity_energy --init gravity_real --gpu --config gravity_energy.yaml`.
+Runs: `tools/train/train.sh gravity_real --init far_elbow --config gravity_real.yaml`, then `tools/train/train.sh gravity_real2 --init gravity_real --config gravity_real2.yaml` and `tools/train/train.sh gravity_energy --init gravity_real --config gravity_energy.yaml`.

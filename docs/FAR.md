@@ -36,7 +36,7 @@ A farther target alone does not supply that gradient.
 The reward already pays for a near miss (0.5·exp(−gap/8) at release from the predicted flight, 0.25·exp(−gap/8) at the end from the closest approach), so a throw that falls 7 short of a 92-out target earns about 0.3 more than one that drops 30 short.
 The gradient toward farther throws is there; the policy did not find a motion that follows it past about 80 (far throws carry 68 on average, 97 at most).
 
-Run: `tools/train/train.sh far_squirt --init nat_squirt --gpu --config far_squirt.yaml`, 3.3 h on the shared machine; checkpoint `ml/results/far_squirt/Throw/Throw-8000042.onnx` (not committed).
+Run: `tools/train/train.sh far_squirt --init nat_squirt --config far_squirt.yaml`, 3.3 h on the shared machine; checkpoint `ml/results/far_squirt/Throw/Throw-8000042.onnx` (not committed).
 
 ## Round 2: pay for the elbow
 
@@ -62,7 +62,7 @@ It also throws better: the 70-out band doubles (19% to 40% against `nat_squirt`)
 The 88 and 92 bands are still near zero, and the ramp again stalled short of them (78.3 at 8M, frontier throws hitting 15 to 25%).
 The fingers' share rose a little from `far_squirt` (0.04 to 0.16 on the far set), still under `nat_squirt`'s.
 
-Run: `tools/train/train.sh far_elbow --build --init nat_squirt --gpu --config far_elbow.yaml`, 3.7 h on the shared machine; checkpoint `ml/results/far_elbow/Throw/Throw-8000035.onnx` (not committed).
+Run: `tools/train/train.sh far_elbow --build --init nat_squirt --config far_elbow.yaml`, 3.7 h on the shared machine; checkpoint `ml/results/far_elbow/Throw/Throw-8000035.onnx` (not committed).
 
 ## Next
 
