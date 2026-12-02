@@ -1,12 +1,13 @@
 #!/bin/bash
 # Render the website's RL arm hover clip from scratch, resumably:
 #   tools/showcase/site-clips.sh [hit strength, default 0.5] [--preview]
-# 1. records each segment's take (seeded rollout of its policy) unless TAKES already holds it,
+# 1. records each segment's take (a rollout of its policy at real gravity, ml/eval.py --take) unless TAKES already holds it,
 # 2. replays each segment through its reel (Assets/Showcase/Reels), every one on the final take's stage,
 # 3. crossfades the segments of each clip and encodes it for the site (1200x800, H.264, BT.709) into OUT.
 # Every step skips work whose inputs are unchanged (a content hash of the policy, reel and showcase code), so a rerun redoes only what changed.
 # --preview renders at quarter resolution with few sub-frames into OUT/preview, to check framing quickly.
-# OUT defaults to renders/site and TAKES to OUT/takes (TAKES=renders/l1 reuses takes recorded there).
+# OUT defaults to renders/site and TAKES to OUT/takes. ml/results must hold the policies (see below).
+# Run it through the machine queue: ~/.agentworld/bin/heavy --vram 2G --ram 6G -- tools/showcase/site-clips.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -28,24 +29,34 @@ SEED=1
 FADE=0.25
 CALM=0.5   # seconds the clip holds its first frame: the site wants a calm first half second
 
-# Segment: reel name, policy (Assets/Trained Models/<policy>.onnx), take length in seconds.
-# rl-01..03 come from takes on the gaming PC: copy those takes into TAKES and their reels into Assets/Showcase/Reels,
-# then add a segment line for each and a clip line below.
+# Segment: reel name, take name, policy (an .onnx under ml/), take length in seconds, then any extra eval.py arguments.
+# Every policy plays at real gravity (gravity_scale 27, froude 1: docs/GRAVITY.md): the run's own configuration.yaml sets it
+# (eval.py refuses a policy without one), and far_elbow, which never trained at it, is given it here.
+# A take is the policy's rollout on the 24 held-out targets, one arena, deterministic, recorded by eval.py (which checks the
+# take's gravity and that every hit ends its episode). A segment's reel (Assets/Showcase/Reels) names the episodes it shows.
 SEGMENTS="
-l1-early Drecon-501180 450
-l1-long Test11_throw 900
-l1-mid Test11_throw 900
-l1-final Target18_2 1800
+real-early far_elbow results/far_elbow/Throw/Throw-8000035.onnx 60 --set froude=1 --set gravity_scale=27
+real-mid gravity_real results/gravity_real/Throw/Throw-10000042.onnx 120
+real-final gravity_energy results/gravity_energy/Throw/Throw-10000001.onnx 240
+rl-01-throws gravity_energy results/gravity_energy/Throw/Throw-10000001.onnx 240
+rl-02-throws gravity_energy results/gravity_energy/Throw/Throw-10000001.onnx 240
+rl-03-throws gravity_energy results/gravity_energy/Throw/Throw-10000001.onnx 240
 "
 # Clip: site file name, then its segments in order, crossfaded.
-# rl-learn: the untrained arm drops the ball, a mid run throws far over the target and then just over it,
-# and the final policy grasps, winds up and hits, holding on the impact.
-# The renderer plays takes at real-gravity speed (about 5.4x the take's own time, see ShotClock), where one throw lasts
-# about half a second, so each segment's reel is a run of its policy's throws, one shot per episode.
+# rl-learn: the arm that never trained at real gravity throws short, the first real-gravity run reaches the near targets
+# and misses the farther ones, and the energy-penalised run hits both, holding on each impact.
+# The renderer plays takes at real-gravity speed (ShotClock): at real gravity that is about the take's own speed.
+# rl-01..03: three shots each of the final policy, every one ending on a hit.
 CLIPS="
-rl-learn l1-early l1-long l1-mid l1-final
+rl-learn real-early real-mid real-final
+rl-01 rl-01-throws
+rl-02 rl-02-throws
+rl-03 rl-03-throws
 "
-STAGE="$TAKES/Target18_2-s$SEED.take"   # one stage for every segment, so the cuts match
+ONLY="${ONLY:-}"   # ONLY="rl-01 rl-02" renders just those clips (and the segments they use)
+[[ -n "$ONLY" ]] && CLIPS="$(grep -E "^(${ONLY// /|}) " <<< "$CLIPS")"
+NEEDED=" $(awk '{$1=""; print}' <<< "$CLIPS" | tr '\n' ' ') "
+STAGE="$TAKES/gravity_energy-s$SEED.take"   # one stage for every segment, so the cuts match
 
 # Each output keeps a .key file: the content hash of everything it was made from, so a change to a policy, a reel or the
 # code redoes exactly what depends on it (file times would not: a fresh checkout makes every input look new). A take is
@@ -54,26 +65,22 @@ key() { cat "$@" | sha256sum | cut -c1-16; }
 RECORD="$(key Assets/Showcase/Runtime/Take*.cs Assets/Showcase/Editor/RecordCommand.cs Assets/Training/Runtime/*.cs)"
 CODE="$(key Assets/Showcase/Runtime/*.cs Assets/Showcase/Editor/*.cs)"
 
-# 1. Record every take first: each segment renders on the final take's stage, so it must exist before any render.
-while read -r reel policy seconds; do
-  [[ -z "$reel" ]] && continue
-  take="$TAKES/$policy-s$SEED.take" model="Assets/Trained Models/$policy.onnx"
-  want="$(key "$model" <(echo "$seconds $SEED $RECORD"))"
+# 1. Record every take first: each segment renders on the stage take, so it must exist before any render.
+while read -r reel name onnx seconds args; do
+  [[ -z "$reel" || "$NEEDED" != *" $reel "* ]] && continue
+  take="$TAKES/$name-s$SEED.take"
+  want="$(key "ml/$onnx" ml/eval.py ml/take.py <(echo "$seconds $SEED $args $RECORD"))"
   [[ -f "$take" && "$(cat "$take.key" 2>/dev/null)" == "$want" ]] && continue
-  # A take recorded before keys existed is trusted as-is (re-recording the final one takes most of an hour).
-  [[ -f "$take" && ! -f "$take.key" ]] && { echo "$want" > "$take.key"; continue; }
-  echo "== record $policy ($seconds s, seed $SEED)"
-  $UNITY -executeMethod Showcase.Editor.RecordCommand.Run -showcaseTake "$take.part" -showcaseSeconds "$seconds" \
-    -showcaseModel "$model" -showcasePolicy "$policy" -showcaseSeed "$SEED" \
-    -logFile "$OUT/logs/record-$policy.log" </dev/null
-  grep "\[showcase\] saved" "$OUT/logs/record-$policy.log"
+  echo "== record $name ($seconds s)"
+  # eval.py exits non-zero if the take's gravity does not match its fall, or a hit is not at an episode's end
+  (cd ml && uv run --frozen python eval.py "$onnx" --take "$take.part" --seconds "$seconds" --port 6520 $args | tail -1)
   mv "$take.part" "$take"; echo "$want" > "$take.key"
 done <<< "$SEGMENTS"
 
 # 2. Render each segment through its reel. The renderer fails before encoding if a shot runs into a vanished target.
-while read -r reel policy seconds; do
-  [[ -z "$reel" ]] && continue
-  take="$TAKES/$policy-s$SEED.take" clip="$OUT/$reel-hit$HIT.mp4" json="Assets/Showcase/Reels/$reel.json"
+while read -r reel name onnx seconds args; do
+  [[ -z "$reel" || "$NEEDED" != *" $reel "* ]] && continue
+  take="$TAKES/$name-s$SEED.take" clip="$OUT/$reel-hit$HIT.mp4" json="Assets/Showcase/Reels/$reel.json"
   want="$(key "$json" "$take.key" "$STAGE.key" <(echo "$HIT ${PREVIEW[*]:-} $CODE"))"
   [[ -s "$clip" && "$(cat "$clip.key" 2>/dev/null)" == "$want" ]] && continue
   echo "== render $reel (hit $HIT)"

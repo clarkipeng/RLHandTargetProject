@@ -205,8 +205,8 @@ namespace Showcase
 
             bool holding = hit >= 0f && shot.hold > 0f;
             var ticks = new List<float>();
-            // duration 0: until the followed throw's target leaves the scene, a step before it vanishes
-            float until = shot.duration <= 0f && focus is TakeSubject.Throw own ? take.LastSeen(own) - take.StepSeconds : float.MaxValue;
+            // duration 0: until the followed throw's target leaves the scene, a step before it vanishes (a hold ends the shot instead)
+            float until = shot.duration <= 0f && !holding && focus is TakeSubject.Throw own ? take.LastSeen(own) - take.StepSeconds : float.MaxValue;
             float tau = 0f, x = start, limit = holding || until < float.MaxValue ? 60f : shot.duration;
             while (tau <= limit + 2f * Dt)
             {
