@@ -1,4 +1,5 @@
 """take.load reads both take versions: 1 (no gravity, recorded at 9.81) and 2 (gravity after the policy name).
+stray_hits tells a hit from a graze.
 Run: uv run python test_take.py"""
 import struct, tempfile, os
 import take
@@ -19,4 +20,9 @@ def load(b):
 assert load(header(1))["gravity"] == 9.81
 assert abs(load(header(2, 264.87))["gravity"] - 264.87) < 1e-3
 assert load(header(2, 264.87))["policy"] == "p"
+
+# A hit ends its episode: hits on an episode's last step are real, one mid-episode is a graze (the old recorder's flags).
+t = {"episodes": [0, 100, 200], "steps": 300}
+assert take.stray_hits({**t, "hits": [99, 299]}) == []
+assert take.stray_hits({**t, "hits": [99, 150, 372 - 100]}) == [150, 272]
 print("ok")

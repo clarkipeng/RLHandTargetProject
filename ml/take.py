@@ -47,6 +47,14 @@ def load(path):
     return t
 
 
+def stray_hits(t, slack=2):
+    """Recorded hit steps that are not on the last steps of their episode. A hit ends its episode, so any other is a
+    graze or a misattributed flag (the old recorder flagged ball-target contacts that the episode survived)."""
+    starts = sorted(t["episodes"]) + [t["steps"]]
+    ends = [e - 1 for e in starts[1:]]
+    return [h for h in t["hits"] if not any(0 <= e - h <= slack for e in ends)]
+
+
 def lowpass(x, dt, hz=15.0):
     k = int(round(1 / (hz * dt)))  # box filter twice, ~hz cutoff
     if k < 2: return x
