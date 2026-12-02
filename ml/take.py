@@ -59,13 +59,14 @@ def measured_gravity(t):
     acc = [np.diff(a["pos"][:, 0, 1].astype(float), 2) / t["step"] ** 2 for a in t["actors"] if a["kind"] == "ball"]
     a = np.concatenate(acc) if acc else np.zeros(0)
     a = a[(a < -1) & (a > -1e4)]
-    return float(np.median(-a)) if len(a) >= 20 else None
+    if len(a) < 20: raise ValueError(f"take has {len(a)} free-fall samples, under 20: its gravity cannot be measured")
+    return float(np.median(-a))
 
 
 def check_gravity(t, tol=0.1):
     """The header gravity sets the replay's speed (ShotClock), so it must be the gravity the rollout fell under."""
     g = measured_gravity(t)
-    if g is not None and abs(g - t["gravity"]) > tol * g:
+    if abs(g - t["gravity"]) > tol * g:
         raise ValueError(f"take header says gravity {t['gravity']:.2f} but its balls fall at {g:.2f}: the recorder read the wrong gravity")
 
 

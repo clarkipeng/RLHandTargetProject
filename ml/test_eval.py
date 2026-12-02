@@ -28,9 +28,7 @@ with tempfile.TemporaryDirectory() as d:
     run = Path(d) / "run"
     (run / "Throw").mkdir(parents=True)
     onnx = run / "Throw" / "Throw-10.onnx"
-    assert ev.run_params(onnx) == {}, "a policy outside a run: no parameters"
-    (run / "run_logs").mkdir()
-    try: ev.run_params(onnx); raise AssertionError("a run without its config must refuse (a yield used to lose it)")
+    try: ev.run_params(onnx); raise AssertionError("a policy without its run's config must refuse (a yield used to lose it)")
     except SystemExit: pass
     (run / "configuration.yaml").write_text(CONFIG)
     got = ev.run_params(onnx)

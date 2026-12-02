@@ -42,4 +42,7 @@ take.check_gravity(fall_take(264.87))   # honest header passes
 try: take.check_gravity(fall_take(9.81))   # the recorder read gravity before the agents set it
 except ValueError: pass
 else: raise AssertionError("a take whose balls fall at 264.87 but whose header says 9.81 passed")
+try: take.check_gravity(fall_take(264.87, n=10))   # too short to measure: refuse, never pass unchecked
+except ValueError: pass
+else: raise AssertionError("a take with too few free-fall samples passed its gravity check unchecked")
 print("ok")

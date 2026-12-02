@@ -22,6 +22,7 @@ import onnxruntime as ort
 import yaml
 from mlagents_envs.environment import UnityEnvironment
 from mlagents_envs.base_env import ActionTuple
+from mlagents_envs.exception import UnityCommunicatorStoppedException
 from mlagents_envs.side_channel.environment_parameters_channel import EnvironmentParametersChannel
 from mlagents_envs.side_channel.engine_configuration_channel import EngineConfigurationChannel
 
@@ -93,12 +94,10 @@ def summarize(rows):
 
 
 def run_params(onnx):
-    """{name: value} of the run's constant environment parameters, at each curriculum's last lesson; {} for a policy outside
-    a run (no run_logs beside it, e.g. Assets/Trained Models). A run without its configuration.yaml refuses, never defaults."""
+    """{name: value} of the run's constant environment parameters, at each curriculum's last lesson, from
+    results/<run>/configuration.yaml. A policy without that file refuses, never defaults."""
     cfg = Path(onnx).resolve().parent.parent / "configuration.yaml"
-    if not cfg.exists():
-        if (cfg.parent / "run_logs").is_dir(): sys.exit(f"{cfg} is missing: restore it from ml/config/<run>.yaml before evaluating")
-        return {}
+    if not cfg.exists(): sys.exit(f"{cfg} is missing: restore it from ml/config/<run>.yaml before evaluating")
     run = yaml.safe_load(cfg.read_text())
     if not isinstance(run, dict): sys.exit(f"{cfg} is empty or truncated: restore it from ml/config/<run>.yaml before evaluating")
     out = {}
@@ -176,12 +175,11 @@ def main():
                 act = sess.run([out], {inp: dec.obs[0].astype(np.float32)})[0]
                 env.set_actions(name, ActionTuple(continuous=np.clip(act, -1, 1)))
             env.step()
-    except Exception as e:
+    except UnityCommunicatorStoppedException:
         if not a.take: raise
-        print(f"player finished the take ({type(e).__name__})")
+        print("player finished the take")   # the recorder quits the player once the take is written
     finally:
-        try: env.close()
-        except Exception: pass
+        env.close()
     if a.take:
         import take as takefile
         t = takefile.load(take)
