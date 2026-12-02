@@ -2,8 +2,8 @@
 # Headless PPO training of the throw curriculum on this PC: Windows training players, Linux mlagents-learn.
 #   tools/train/train.sh <run_id> [--build] [--resume] [--envs 6] [--arenas 8]
 # Builds the Windows player when it is missing (or with --build), then runs mlagents-learn in the background.
-# With --gpu it runs under the PC's GPU gate (~/.agentworld/bin/gpu, asking GPU_VRAM / GPU_RAM, default 1G / 2G):
-# at each checkpoint tools/train/gated.sh asks the gate whether a waiting job needs the room, and if so the trainer
+# With --gpu it runs under the machine queue (~/.agentworld/bin/heavy --vram, asking GPU_VRAM / GPU_RAM, default 1G / 2G):
+# at each checkpoint tools/train/gated.sh asks the queue whether a waiting job needs the room, and if so the trainer
 # saves and exits and the run queues again and resumes from that checkpoint.
 # Watch it: tail -f ml/results/logs/<run_id>.log ; TensorBoard: tools/train/board.sh
 set -euo pipefail
@@ -46,7 +46,7 @@ export THROW_PLAYER="$PLAYER" THROW_ARENAS="$ARENAS"
 GPU=()
 if [[ $DEVICE == cuda ]]; then
   MAX_STEPS="$(awk '/max_steps:/{printf "%d", $2; exit}' "ml/config/$CONFIG")"
-  GPU=("$HOME/.agentworld/bin/gpu" --vram "${GPU_VRAM:-1G}" --ram "${GPU_RAM:-2G}" "$ROOT/tools/train/gated.sh" "$RUN" "${MAX_STEPS:?no max_steps in ml/config/$CONFIG}")
+  GPU=("$HOME/.agentworld/bin/heavy" --vram "${GPU_VRAM:-1G}" --ram "${GPU_RAM:-2G}" -- "$ROOT/tools/train/gated.sh" "$RUN" "${MAX_STEPS:?no max_steps in ml/config/$CONFIG}")
 fi
 
 chunk() {   # one mlagents-learn run; the arguments are its resume flags (--resume, --initialize-from <run>, or none)
