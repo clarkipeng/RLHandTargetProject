@@ -1,0 +1,57 @@
+{
+  "width": 2400,
+  "height": 1600,
+  "fps": 60,
+  "subframes": 16,
+  "shutter": 0.5,
+  "shots": [
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "rl-01-throws-58",
+      "index": 58,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 10,
+      "azimuth": 50,
+      "trail": 0.8,
+      "hold": 1.2
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "rl-01-throws-82",
+      "index": 82,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 10,
+      "azimuth": 50,
+      "trail": 0.8,
+      "hold": 1.2
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "rl-01-throws-83",
+      "index": 83,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 10,
+      "azimuth": 50,
+      "trail": 0.8,
+      "hold": 1.2
+    }
+  ]
+}

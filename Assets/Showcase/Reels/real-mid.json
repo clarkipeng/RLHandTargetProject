@@ -1,0 +1,40 @@
+{
+  "width": 2400,
+  "height": 1600,
+  "fps": 60,
+  "subframes": 16,
+  "shutter": 0.5,
+  "shots": [
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "real-mid-8",
+      "index": 8,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 12,
+      "azimuth": 45,
+      "trail": 0.8
+    },
+    {
+      "type": "Wide",
+      "anchor": "episode",
+      "fov": 28,
+      "aperture": 11.0,
+      "fit": 0.86,
+      "name": "real-mid-2",
+      "index": 2,
+      "offset": 0.04,
+      "duration": 0,
+      "follow": "own",
+      "height": 12,
+      "azimuth": 45,
+      "trail": 0.8,
+      "hold": 0.8
+    }
+  ]
+}
