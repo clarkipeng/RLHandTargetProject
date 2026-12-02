@@ -21,7 +21,7 @@ while kill -0 "$child" 2>/dev/null; do
   if [[ $yielded == 0 && "$now" != "$seen" ]] && (( ${step:-0} < MAX )); then
     seen="$now"
     if "$HOME/.agentworld/bin/heavy" should-yield; then
-      echo "== checkpoint $now: yielding the GPU"; yielded=1; kill -INT "$child"
+      echo "== checkpoint $now: yielding its place in the queue"; yielded=1; kill -INT "$child"
     fi
   fi
 done
