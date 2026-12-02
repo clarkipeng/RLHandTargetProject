@@ -54,6 +54,20 @@ def stray_hits(t, slack=2):
     ends = [e - 1 for e in starts[1:]]
     return [h for h in t["hits"] if not any(0 <= e - h <= slack for e in ends)]
 
+def measured_gravity(t):
+    """The ball's free-fall acceleration (units/s^2): the median downward acceleration of every ball, contact spikes excluded."""
+    acc = [np.diff(a["pos"][:, 0, 1].astype(float), 2) / t["step"] ** 2 for a in t["actors"] if a["kind"] == "ball"]
+    a = np.concatenate(acc) if acc else np.zeros(0)
+    a = a[(a < -1) & (a > -1e4)]
+    return float(np.median(-a)) if len(a) >= 20 else None
+
+
+def check_gravity(t, tol=0.1):
+    """The header gravity sets the replay's speed (ShotClock), so it must be the gravity the rollout fell under."""
+    g = measured_gravity(t)
+    if g is not None and abs(g - t["gravity"]) > tol * g:
+        raise ValueError(f"take header says gravity {t['gravity']:.2f} but its balls fall at {g:.2f}: the recorder read the wrong gravity")
+
 
 def lowpass(x, dt, hz=15.0):
     k = int(round(1 / (hz * dt)))  # box filter twice, ~hz cutoff

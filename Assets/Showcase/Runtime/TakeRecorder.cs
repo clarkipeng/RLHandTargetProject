@@ -48,7 +48,7 @@ namespace Showcase
             return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         }
 
-        void Start() { take.stepSeconds = Time.fixedDeltaTime; take.gravity = -Physics.gravity.y; }
+        void Start() => take.stepSeconds = Time.fixedDeltaTime;
 
         void FixedUpdate()
         {
@@ -155,6 +155,8 @@ namespace Showcase
 
         void Finish()
         {
+            // Read now, not in Start: the agents set the world's gravity (gravity_scale) when their first episode begins, after Start.
+            take.gravity = -Physics.gravity.y;
             take.Save(outputPath);
             int balls = take.actors.Count(a => a.kind == ActorKind.Ball);
             Debug.Log($"[showcase] saved {outputPath}: {take.stepCount} steps, {balls} balls, {take.hitSteps.Count} hits, {take.episodeStarts.Count} episodes");
