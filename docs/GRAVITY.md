@@ -76,6 +76,42 @@ The PI, 2026-12-01: "penalize energy, the arm has too much power right now. and 
 It spends 22% less energy than `gravity_real2` (0.037 against 0.047), with release speed 50 against 54, and hits 72 against 87 of 240: the 30 and 44 bands nearly hold (73% and 44%), and the 58 band, which `gravity_real2` had begun (12%), is lost.
 Side by side on the same 44-unit target (left `gravity_real2`, right `gravity_energy`): [energy.mp4](media/energy/energy.mp4), stills [sheet.jpg](media/energy/sheet.jpg).
 
+## Far targets (null result)
+
+Clark: "hmm maybe make objective further so it can learn better throwing motions this is good for now though but keep working".
+Goal: lift `real_size`'s far bands (58 and 70, 8% and 0% in the table above) by training toward farther targets.
+Nothing here is in the code: the changes below were tried on a branch and did not move the far bands beyond the noise.
+
+What training sampled in `real_size`: lesson 3 with `reach_start 70`, so half the targets 66-70 out and half anywhere 22-70 (62% of them 58 or more).
+The distance ramp never moved off 70 (`Task/Reach` 70.0 and `Task/FrontierHit` 0.000 from 0 to 10M), and training throws carried 19.8 on average (`Task/ThrowDistance`); in the held-out eval the farthest throw was 54.
+So the far targets were already most of training, and none was ever hit: the reward there was shaping only, `0.5 × e^(-gap/8)`, which is 0.001 for a throw 50 short.
+
+Tried, each fine-tuned from the previous policy at real size (all `real_size` settings otherwise):
+
+| Run | Change | Steps | Training result |
+|---|---|---|---|
+| `far_probe` | closeness reward scale 8 → 25 | 1M | hit 0.13, predicted gap 39.7, release speed 30: same as `real_size` at 10M |
+| `far_probe2` | + `energy_cost` 7 → 2, `beta` 0.0002 → 0.001 | 1M | same; entropy -1.19 unchanged |
+| `far_probe3` | + `windup_bonus` 0.5 (end 92, so never annealed) | 1M | wind-up bonus 0.094 → 0.127, hits and gap unchanged |
+| `far` | the same, 10M planned | 3.19M, stopped | see below |
+| `far_wide` | from `far` at 3M, `reach_start` 80: half the targets 76-80 out, the rest 22-80 (69% of them 58 or more) | 2M | wind-up bonus 0.20 → 0.22, hit 0.12, predicted gap 47, release speed 31, throw distance 19.8 |
+
+Held-out set (240 throws, 8 arenas, deterministic, real-size scene), per band hits / throws:
+
+| Policy | 30 | 44 | 58 | 70 | All |
+|---|---|---|---|---|---|
+| `real_size` 10M (re-evaluated here) | 40 / 63 | 33 / 57 | 4 / 60 | 0 / 60 | 77 / 240 |
+| `far` 3M | 45 / 63 | 33 / 58 | 10 / 59 | 0 / 60 | 88 / 240 |
+| `far_wide` 3M + 2M | 50 / 63 | 35 / 58 | 8 / 59 | 0 / 60 | 93 / 240 |
+
+The band counts differ a little because the eval's seeded ball placement is not identical run to run; `real_size` scored 82 / 240 in the table above and 77 / 240 here on the same checkpoint.
+One standard error is about 7 hits of 240, and about 5.5 points of hit rate on one band of 60.
+The 58 band's 4 / 60 to 10 / 59 (`far`) and 8 / 59 (`far_wide`) is about 1.7 and 1.1 standard errors of the difference: inside the noise. The 70 band is 0 / 60 in all three, and its mean throw distance stays 14 (13.9, 14.0, 14.1).
+The total, 77 to 88 and 93, is about 1 and 1.5 standard errors. The near bands did not drop.
+
+What it suggests, not shown: the limit is the throwing motion the policy can find under training noise, not the reward or the sampled targets. Release speed in training (30) is well under the deterministic eval's (47-50), so the training noise degrades the very throws a far target needs, and a wider reward, a wind-up bonus and farther targets all left training at the same hit rate.
+Not tried: reducing the training noise (ML-Agents has no fixed action sigma), a gravity curriculum back up from low gravity with far targets (`far_elbow` reached 76-92 out at low gravity, `docs/FAR.md`), or a wind-up reward tied to the target's distance.
+
 ## Curriculum
 
 `gravity_real` raises gravity on a fixed schedule (`measure: progress` in `ml/config/gravity_real.yaml`): lesson k ends at progress 0.075 × k of the 10M steps, so ×1.5 holds to 0.75M, ×2.3 to 1.5M, ×3.4 to 2.25M, ×5 to 3.0M, ×7.6 to 3.75M, ×11.4 to 4.5M, ×17 to 5.25M, and ×27 (real) after.
