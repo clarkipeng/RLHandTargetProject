@@ -33,7 +33,6 @@ namespace Training
             {
                 var go = new GameObject($"Arena {i}");
                 go.SetActive(false);
-                go.transform.position = new Vector3(i * spacing, 0f, 0f);
                 var bp = go.AddComponent<BehaviorParameters>();
                 bp.BehaviorName = Behavior;
                 bp.BrainParameters.VectorObservationSize = obs;
@@ -46,6 +45,7 @@ namespace Training
                 agent.armLayer = layer;
                 agent.arenaIndex = i;
                 agent.arenaCount = n;
+                agent.spacing = spacing;   // the agent places its arena when it builds the scene (world_scale is known only then)
                 var dr = go.AddComponent<DecisionRequester>();
                 dr.DecisionPeriod = ThrowAgent.PhysicsStepsPerDecision;
                 dr.TakeActionsBetweenDecisions = true;

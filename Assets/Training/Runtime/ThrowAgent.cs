@@ -18,13 +18,17 @@ namespace Training
     /// (reach the ball, hold it, lift it; at most 0.4 per episode), so the reward measure means the same thing in every lesson.
     /// Throws also earn up to 0.5 for how close the ball flew to the target.
     /// Targets whose azimuth falls in the held-out bands (TargetSampler) are never used in training; "eval_target" picks one of them.
+    /// Lengths in this file are in arm units (the arm is 20.7 of them long, a unit is 1/27 m at "world_scale" 1/27: a 0.77 m arm). The
+    /// scene is built at world_scale arm units to the metre, and everything the agent reports, rewards or observes is divided back
+    /// into arm units (D), so a policy sees and is scored on the same numbers at every world_scale (docs/GRAVITY.md, "Size").
     /// </summary>
     public class ThrowAgent : Agent
     {
         // Set by ArenaSpawner before the agent is enabled.
         [HideInInspector] public GameObject armPrefab, ballPrefab, targetPrefab;
         [HideInInspector] public int armLayer, arenaIndex, arenaCount = 1;
-        public const float Scale = 16f;            // the arm's length; observations are in arm lengths
+        [HideInInspector] public float spacing = 400f;   // arm units between arenas
+        public const float Scale = 16f;            // the arm's length; observations are in arm lengths (arm units: see U)
         public const float FloorY = -15f;          // top of the ground, relative to the shoulder
         public static readonly Vector3 PedestalTop = new Vector3(-11.5f, -4f, -11.5f); // just under the hand of the start pose: the arm is counterbalanced, so it no longer sags onto the ball while exploring (PR #8: (-14, -9, 0))
         // Start pose, per drive in action units: the shoulder turned 45 degrees towards the targets, so a throw has little room
@@ -36,6 +40,15 @@ namespace Training
         float EpisodeSeconds = 10f;                // environment parameter episode_seconds
         public const float BallScale = 0.6f;       // radius 0.6: small enough for this hand to close around
 
+        // world_scale (environment parameter, default 1): metres per arm unit. The prefab's arm is 20.7 units long: at 1 the scene is in
+        // arm units (a unit ~3.6 cm at real size), at 1/27 the arm is 0.77 m and gravity_scale 1 is 9.81 m/s^2. The scene is built once,
+        // at the first episode, when the parameter is known; a later change is an error. Dynamics are the same at any world_scale, as
+        // the arm's torques, drive gains and the physics tolerances follow the scale (see Build and OnEpisodeBegin): lengths x U,
+        // times x 1, speeds x U, accelerations x U, torques x U^2 (the masses are kept).
+        float U = 1f;
+        float W(float armUnits) => armUnits * U;          // arm units -> scene units
+        float D(float sceneUnits) => sceneUnits / U;      // scene units -> arm units
+        float ObsScale => Scale * U;
         SimCharController arm;
         ArticulationBody[] bodies;
         readonly List<(ArticulationBody body, int axis, float lo, float hi)> drives = new List<(ArticulationBody, int, float, float)>();
@@ -105,7 +118,7 @@ namespace Training
         readonly bool[] peakContact = new bool[ArmLimits.Groups], peakPushing = new bool[ArmLimits.Groups];
         // Start pose (pose_<i>: per drive, in action units; default the rest pose, straight out) and pedestal (ped_x/y/z).
         float[] startPose;
-        Vector3 pedTop = PedestalTop;
+        Vector3 pedTop;                           // scene units, set every episode (ped_x/y/z, default PedestalTop, in arm units)
         GameObject pedObject;
         // Wind-up shaping (windup_bonus, default 0): paid at release for a backswing followed by a forward swing,
         // annealed to zero as the reach ramp gets to windup_bonus_end.
@@ -166,10 +179,40 @@ namespace Training
             }
         }
 
-        public override void Initialize()
+        // Static physics tolerances in scene units, captured from the project's physics settings (arm units) before the first scaling.
+        static float appliedScale = -1f;
+        static void ScalePhysics(float u)
         {
+            if (appliedScale > 0f)
+            {
+                if (!Mathf.Approximately(appliedScale, u)) throw new System.InvalidOperationException($"world_scale {u} differs from the {appliedScale} this process already scaled the physics settings to");
+                return;
+            }
+            appliedScale = u;
+            Physics.defaultContactOffset *= u;
+            Physics.bounceThreshold *= u;
+            Physics.sleepThreshold *= u * u;
+            Physics.defaultMaxDepenetrationVelocity *= u;
+        }
+
+        // The arm, ground, pedestal, ball and target, at world_scale u. Called by the first OnEpisodeBegin, as the environment
+        // parameters (world_scale) reach the player only with the first reset.
+        void Build(float u)
+        {
+            U = u;
+            ScalePhysics(u);
+            transform.position = new Vector3(arenaIndex * W(spacing), 0f, 0f);   // far enough apart that nothing crosses over, near enough for float precision
             var root = transform;
-            arm = Instantiate(armPrefab, root.position, Quaternion.identity, root).GetComponent<SimCharController>();
+            // The arm is instantiated under an inactive parent, scaled, and only then activated: a hierarchy scaled after its
+            // ArticulationBodies exist keeps the old anchors, so the articulation is created from the scaled prefab.
+            var holder = new GameObject("ArmHolder");
+            holder.SetActive(false);
+            var armObject = Instantiate(armPrefab, root.position, Quaternion.identity, holder.transform);
+            armObject.transform.localScale = armPrefab.transform.localScale * U;
+            armObject.transform.SetParent(root, true);
+            Destroy(holder);
+            arm = armObject.GetComponent<SimCharController>();
+            arm.Start();   // the drives' gains, now: the first FixedUpdate reads them, and Unity would call Start only a frame later
             foreach (var t in arm.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = armLayer;
             bodies = arm.GetComponentsInChildren<ArticulationBody>();
             foreach (var b in bodies) { b.solverIterations = ConfigManager.Instance.solverIterations; b.solverVelocityIterations = ConfigManager.Instance.solverIterations; }
@@ -189,8 +232,8 @@ namespace Training
             var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
             ground.name = "Ground";
             ground.transform.SetParent(root, false);
-            ground.transform.localPosition = new Vector3(0, FloorY - 0.5f, -20f);
-            ground.transform.localScale = new Vector3(260f, 1f, 260f);
+            ground.transform.localPosition = W(1f) * new Vector3(0, FloorY - 0.5f, -20f);
+            ground.transform.localScale = W(1f) * new Vector3(260f, 1f, 260f);
             Destroy(ground.GetComponent<MeshRenderer>());
 
             var ped = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -198,15 +241,15 @@ namespace Training
             ped.tag = "Untagged";
             ped.transform.SetParent(root, false);
             float h = PedestalTop.y - FloorY;
-            ped.transform.localPosition = new Vector3(PedestalTop.x, FloorY + h / 2, PedestalTop.z);
-            ped.transform.localScale = new Vector3(2 * PedestalHalf, h, 2 * PedestalHalf);
+            ped.transform.localPosition = W(1f) * new Vector3(PedestalTop.x, FloorY + h / 2, PedestalTop.z);
+            ped.transform.localScale = W(1f) * new Vector3(2 * PedestalHalf, h, 2 * PedestalHalf);
             pedestal = ped.GetComponent<Collider>();
             pedObject = ped;
             ped.AddComponent<ShowcaseProp>();
 
             ball = Instantiate(ballPrefab, root.position, Quaternion.identity, root).GetComponent<Rigidbody>();
             ball.mass = 2f;
-            ball.transform.localScale = Vector3.one * BallScale;
+            ball.transform.localScale = Vector3.one * W(BallScale);
             ball.GetComponent<SphereCollider>().sharedMaterial = new PhysicMaterial("Grippy")
             {
                 dynamicFriction = 1f, staticFriction = 1.2f, bounciness = 0.1f,
@@ -249,21 +292,26 @@ namespace Training
         public override void OnEpisodeBegin()
         {
             var p = Academy.Instance.EnvironmentParameters;
+            float worldScale = p.GetWithDefault("world_scale", 1f);
+            if (arm == null) Build(worldScale);
+            else if (!Mathf.Approximately(worldScale, U)) throw new System.InvalidOperationException($"world_scale changed from {U} to {worldScale}: the scene is built once, at the first episode");
             lesson = Mathf.RoundToInt(p.GetWithDefault("lesson", 0f));
             // eval_target >= 0: that held-out target; -2: every arena cycles through the whole held-out set.
             int e = Mathf.RoundToInt(p.GetWithDefault("eval_target", -1f));
             evalTarget = e == -2 ? (arenaIndex + evalEpisodes++ * arenaCount) % TargetSampler.HeldOutCount : e;
             if (evalTarget >= 0) lesson = TargetSampler.FinalLesson;
             ArmLimits.Read(p, driveGroup, torqueCap, speedCap);
-            // gravity_scale (default 1): the world's gravity is 9.81 x this. The arm is 20.7 units long, so at 1 a unit is ~3.6 cm and
-            // the ball falls at 1/27 of real gravity for an arm this size (a slow, floaty flight); gravity_scale 27 is real.
+            // gravity_scale (default 1): the world's gravity is 9.81 x this, in the scene's own units. At world_scale 1 the arm is 20.7
+            // units long, a unit is ~3.6 cm and gravity_scale 1 is 1/27 of real gravity for an arm this size (a slow, floaty flight);
+            // gravity_scale 27 is real. At world_scale 1/27 the arm is 0.77 m and gravity_scale 1 is real.
             // froude 1: the arm keeps pace with gravity (Froude scaling): speed caps and the servo gain x sqrt(g), torques x g, so
             // every throw keeps its shape and runs sqrt(g) times faster. Velocity observations are divided by sqrt(g), so the
             // policy sees the same numbers; the 30 Hz decisions and the action smoothing stay in real time, which is what makes
-            // a higher gravity harder.
+            // a higher gravity harder. g is the gravity in arm units (gravity_scale / world_scale): 27 in both real-gravity scenes.
+            // The torque caps and drive gains are for the arm at world_scale 1, in torque units of the masses (kept): x U^2.
             float gScale = Mathf.Max(0.1f, p.GetWithDefault("gravity_scale", 1f));
-            tempo = p.GetWithDefault("froude", 0f) > 0.5f ? Mathf.Sqrt(gScale) : 1f;
-            for (int i = 0; i < speedCap.Length; i++) { speedCap[i] *= tempo; torqueCap[i] *= tempo * tempo; }
+            tempo = p.GetWithDefault("froude", 0f) > 0.5f ? Mathf.Sqrt(gScale / U) : 1f;
+            for (int i = 0; i < speedCap.Length; i++) { speedCap[i] *= tempo; torqueCap[i] *= tempo * tempo * U * U; }
             // joint_lo_<i> / joint_hi_<i> (degrees): a narrower physical range for drive i, e.g. a human wrist. Actions still map
             // over the prefab's range (a fine-tuned policy keeps its meaning); a target past the new limit presses on it.
             for (int i = 0; i < drives.Count; i++)
@@ -302,11 +350,11 @@ namespace Training
             traceSteps = arenaIndex == 0 && evalEpisodes <= 1 ? Mathf.RoundToInt(p.GetWithDefault("trace_steps", 0f)) : 0;
             // Contact onset: PhysX pushes a penetrating 0.05-mass finger link out of the 2-mass ball at whatever speed it takes
             // (one step at ~2000 deg/s). Bounding the depenetration speed of the hand links and the ball removes those kicks.
-            float depen = p.GetWithDefault("depenetration", 0f); // 0: PhysX default (a bound did not remove the kicks)
+            float depen = p.GetWithDefault("depenetration", 0f); // arm units/s; 0: PhysX default (a bound did not remove the kicks)
             if (depen != lastDepen)
             {
                 lastDepen = depen;
-                float d = depen > 0f ? depen : 1e10f;
+                float d = depen > 0f ? W(depen) : 1e10f;
                 foreach (var b in bodies) b.maxDepenetrationVelocity = d;
                 ball.maxDepenetrationVelocity = d;
             }
@@ -327,10 +375,10 @@ namespace Training
             probe = p.GetWithDefault("probe", 0f) > 0.5f;
             probeSeconds = p.GetWithDefault("probe_seconds", 2.5f);
             TargetSampler.Configure(p);
-            pedTop = new Vector3(p.GetWithDefault("ped_x", PedestalTop.x), p.GetWithDefault("ped_y", PedestalTop.y), p.GetWithDefault("ped_z", PedestalTop.z));
-            float pedH = pedTop.y - FloorY;
-            pedObject.transform.localPosition = new Vector3(pedTop.x, FloorY + pedH / 2, pedTop.z);
-            pedObject.transform.localScale = new Vector3(2 * PedestalHalf, pedH, 2 * PedestalHalf);
+            pedTop = W(1f) * new Vector3(p.GetWithDefault("ped_x", PedestalTop.x), p.GetWithDefault("ped_y", PedestalTop.y), p.GetWithDefault("ped_z", PedestalTop.z));
+            float pedH = D(pedTop.y) - FloorY;
+            pedObject.transform.localPosition = W(1f) * new Vector3(D(pedTop.x), FloorY + pedH / 2, D(pedTop.z));
+            pedObject.transform.localScale = W(1f) * new Vector3(2 * PedestalHalf, pedH, 2 * PedestalHalf);
             for (int i = 0; i < drives.Count; i++) startPose[i] = Mathf.Clamp(p.GetWithDefault("pose_" + i, i < DefaultPose.Length ? DefaultPose[i] : 0f), -1f, 1f);
             if (probePalm) { probePalm.mass = probePalmMass; probePalm.inertiaTensor = probePalmInertia; probePalm = null; }
             ball.isKinematic = false;
@@ -361,8 +409,8 @@ namespace Training
             // Ball at rest on the pedestal.
             var rng = evalTarget >= 0 ? new System.Random(1000 + 97 * evalTarget + arenaIndex) : null;
             float R(float a, float b) => rng == null ? Random.Range(a, b) : a + (float)rng.NextDouble() * (b - a);
-            float m = PedestalHalf - ballRadius * 0.6f;
-            ball.position = transform.position + pedTop + new Vector3(R(-m, m), ballRadius + 0.01f, R(-m, m));
+            float m = W(PedestalHalf) - ballRadius * 0.6f;
+            ball.position = transform.position + pedTop + new Vector3(R(-m, m), ballRadius + W(0.01f), R(-m, m));
             ball.rotation = Quaternion.identity;
             ball.velocity = Vector3.zero;
             ball.angularVelocity = Vector3.zero;
@@ -373,12 +421,13 @@ namespace Training
             frontierTarget = false;
             if (evalTarget >= 0) (targetPos, targetRadius) = TargetSampler.HeldOut(evalTarget);
             else (targetPos, targetRadius, frontierTarget) = TargetSampler.Sample(lesson, ReachRamp.Reach);
-            targetDistance = new Vector2(targetPos.x, targetPos.z).magnitude;
+            targetDistance = new Vector2(targetPos.x, targetPos.z).magnitude;   // arm units, like the reach ramp
+            targetPos *= U; targetRadius *= U;
             target.transform.position = transform.position + targetPos;
             target.transform.localScale = Vector3.one * targetRadius;
             target.SetActive(lesson >= 2);
             targetBase = targetPos;
-            targetMotion = p.GetWithDefault("target_motion", 0f);
+            targetMotion = W(p.GetWithDefault("target_motion", 0f));
             targetPeriod = Mathf.Max(0.5f, p.GetWithDefault("target_period", 6f));
             targetPhase = R(0f, 2f * Mathf.PI);
 
@@ -418,10 +467,10 @@ namespace Training
 
         float Potential()
         {
-            float reach = 1f - Mathf.Clamp01((Grip - ball.position).magnitude / 25f);
+            float reach = 1f - Mathf.Clamp01(D((Grip - ball.position).magnitude) / 25f);
             int n = HandContacts(out bool tp);
             bool g = n >= 2 && tp;
-            float lift = g && !OnPedestal ? Mathf.Clamp01(BallHeightAboveRest / 4f) : 0f;
+            float lift = g && !OnPedestal ? Mathf.Clamp01(D(BallHeightAboveRest) / 4f) : 0f;
             // touch: each finger on the ball pays a little before the pinch does. With the counterbalanced arm the hand
             // hovers at the ball and never falls onto it, so without this the grasp has nothing to climb (PR #8: no touch term).
             float touch = touchShaping * Mathf.Min(n, 3) / 3f;
@@ -433,18 +482,18 @@ namespace Training
             Vector3 shoulder = transform.position;
             foreach (var t in stateBones)
             {
-                sensor.AddObservation((t.position - shoulder) / Scale);
+                sensor.AddObservation((t.position - shoulder) / ObsScale);
                 var ab = t.GetComponent<ArticulationBody>();
-                sensor.AddObservation(ab.velocity / (Scale * tempo));
+                sensor.AddObservation(ab.velocity / (ObsScale * tempo));
             }
             foreach (var (body, axis, _, _) in drives) sensor.AddObservation(JointValue(body.jointPosition, body, axis));
             foreach (var (body, axis, _, _) in drives) sensor.AddObservation(0.1f / tempo * JointValue(body.jointVelocity, body, axis));
             sensor.AddObservation(smoothed);
-            sensor.AddObservation(Local(ball.position) / Scale);
-            sensor.AddObservation(ball.velocity / (Scale * tempo));
-            sensor.AddObservation((ball.position - Grip) / Scale);
-            sensor.AddObservation(targetPos / Scale);
-            sensor.AddObservation(targetRadius / Scale);
+            sensor.AddObservation(Local(ball.position) / ObsScale);
+            sensor.AddObservation(ball.velocity / (ObsScale * tempo));
+            sensor.AddObservation((ball.position - Grip) / ObsScale);
+            sensor.AddObservation(targetPos / ObsScale);
+            sensor.AddObservation(targetRadius / ObsScale);
             int n = HandContacts(out bool tp);
             sensor.AddObservation(Mathf.Min(n, 4) / 4f);
             sensor.AddObservation(n >= 2 && tp ? 1f : 0f);
@@ -560,7 +609,7 @@ namespace Training
             {
                 var (body, axis, lo, hi) = drives[i];
                 float t = DriveTarget(smoothed[i], lo, hi);
-                float f = ArmLimits.OldForceLimit;
+                float f = ArmLimits.OldForceLimit * U * U;
                 float stiffness = baseStiffness != null ? baseStiffness[i] : 0f, damping = baseDamping != null ? baseDamping[i] : 0f, targetVelocity = 0f;
                 if (torqueCap[i] > 0f && driveMode == 1 && baseDamping != null)
                 {
@@ -586,7 +635,7 @@ namespace Training
                         // to it. Below the cap a joint that is not driven is left alone, so contacts can still stop the fingers on
                         // the ball (a symmetric damper holding the current speed would push them through it).
                         targetVelocity = Mathf.Sign(vdeg) * Mathf.Min(cap, over ? cap : Mathf.Abs(targetVelocity));
-                        damping = GovernorDamping; f = GovernorForce;
+                        damping = GovernorDamping * U * U; f = GovernorForce * U * U;
                         governed[driveGroup[i]]++;
                     }
                     lastForce[i] = f; lastTargetVelocity[i] = targetVelocity;
@@ -663,8 +712,9 @@ namespace Training
             if (bodies == null) return;
             if (baseDamping == null)
             {
-                baseStiffness = drives.Select(d => (d.axis == 0 ? d.body.xDrive : d.axis == 1 ? d.body.yDrive : d.body.zDrive).stiffness).ToArray();
-                baseDamping = drives.Select(d => (d.axis == 0 ? d.body.xDrive : d.axis == 1 ? d.body.yDrive : d.body.zDrive).damping).ToArray();
+                // The prefab's gains are torques per radian (per rad/s) of the arm at world_scale 1: x U^2 with the masses kept.
+                baseStiffness = drives.Select(d => U * U * (d.axis == 0 ? d.body.xDrive : d.axis == 1 ? d.body.yDrive : d.body.zDrive).stiffness).ToArray();
+                baseDamping = drives.Select(d => U * U * (d.axis == 0 ? d.body.xDrive : d.axis == 1 ? d.body.yDrive : d.body.zDrive).damping).ToArray();
                 if (arenaIndex == 0) Debug.Log("[arm] stiffness " + string.Join(",", baseStiffness) + " damping " + string.Join(",", baseDamping));
             }
             steps++;
@@ -695,7 +745,7 @@ namespace Training
             bool grasped = n >= 2 && tp;
             graspSteps = grasped ? graspSteps + 1 : Mathf.Max(0, graspSteps - 3); // contacts flicker; brief slips only cost a little
             if (graspSteps > 0) everGrasped = true;
-            bool lifted = grasped && !OnPedestal && BallHeightAboveRest > 2f;
+            bool lifted = grasped && !OnPedestal && D(BallHeightAboveRest) > 2f;
             liftSteps = lifted ? liftSteps + 1 : Mathf.Max(0, liftSteps - 3);
             if (liftSteps >= 24) everLifted = true;   // 0.1 s off the pedestal, held
             // Held start: the ball starts lifted; letting go at any time after the setup is a throw, however bad.
@@ -741,7 +791,7 @@ namespace Training
                     thrown = true;
                     releasePoint = Local(ball.position);
                     MeasureRelease();
-                    Academy.Instance.StatsRecorder.Add("Task/ReleaseSpeed", ball.velocity.magnitude);
+                    Academy.Instance.StatsRecorder.Add("Task/ReleaseSpeed", D(ball.velocity.magnitude));
                     if (windupBonus > 0f && evalTarget < 0 && lesson >= 2)
                     {
                         // Shaping toward a wind-up, early in the ramp only: a backswing of up to 30 degrees on the arm axis that
@@ -777,7 +827,7 @@ namespace Training
                     if (lesson >= 2)
                     {
                         // Immediate feedback on the throw itself: how close the ball's ballistic flight will pass the target.
-                        float predicted = PredictedGap(releasePoint, ball.velocity);
+                        float predicted = D(PredictedGap(releasePoint, ball.velocity));
                         Academy.Instance.StatsRecorder.Add("Task/PredictedGap", predicted);
                         AddReward(0.5f * Mathf.Exp(-Mathf.Max(0f, predicted) / 8f));
                     }
@@ -786,14 +836,14 @@ namespace Training
 
             heldSteps = grasped && !OnPedestal ? heldSteps + 1 : Mathf.Max(0, heldSteps - 3);
             if (lesson == 0 && heldSteps >= 72) { Succeed(); return; }    // 0.3 s held off the pedestal
-            if (lesson == 1 && liftSteps >= 72 && BallHeightAboveRest > 3f) { Succeed(); return; } // 0.3 s lifted 3 above rest
+            if (lesson == 1 && liftSteps >= 72 && D(BallHeightAboveRest) > 3f) { Succeed(); return; } // 0.3 s lifted 3 above rest
 
             Vector3 b = Local(ball.position);
             if (thrown)
             {
-                float gap = (b - targetPos).magnitude - targetRadius - ballRadius;
+                float gap = D((b - targetPos).magnitude - targetRadius - ballRadius);   // arm units, as minGap
                 minGap = Mathf.Min(minGap, gap);
-                maxThrowDistance = Mathf.Max(maxThrowDistance, new Vector2(b.x, b.z).magnitude);
+                maxThrowDistance = Mathf.Max(maxThrowDistance, D(new Vector2(b.x, b.z).magnitude));
                 if (gap <= 0f)
                 {
                     hit = true;
@@ -807,8 +857,8 @@ namespace Training
                 }
             }
 
-            bool landed = b.y - ballRadius < FloorY + 0.05f;
-            bool flewAway = b.magnitude > 120f;
+            bool landed = D(b.y - ballRadius) < FloorY + 0.05f;
+            bool flewAway = D(b.magnitude) > 120f;
             bool timeout = steps * Time.fixedDeltaTime >= EpisodeSeconds;
             if (landed || flewAway || timeout || (thrown && steps * Time.fixedDeltaTime >= EpisodeSeconds))
             {
@@ -892,13 +942,13 @@ namespace Training
         {
             Vector3 vb = ball.velocity;
             heldSpeed = vb.magnitude;
-            Vector3 dir = heldSpeed > 1e-3f ? vb / heldSpeed : Vector3.zero;
+            Vector3 dir = heldSpeed > W(1e-3f) ? vb / heldSpeed : Vector3.zero;
             // Telescoping: the velocity at the ball's centre of each link minus that of its parent link (the root is fixed).
             Vector3 inner = Vector3.zero;
             for (int g = 0; g < 4; g++)
             {
                 Vector3 v = g < 3 ? groupBody[g].GetPointVelocity(ball.position) : vb;
-                heldShare[g] = heldSpeed > 1e-3f ? Vector3.Dot(v - inner, dir) / heldSpeed : 0f;
+                heldShare[g] = heldSpeed > W(1e-3f) ? Vector3.Dot(v - inner, dir) / heldSpeed : 0f;
                 inner = v;
             }
         }
@@ -934,7 +984,7 @@ namespace Training
         /// </summary>
         void MeasureRelease()
         {
-            releaseSpeed = heldSpeed;
+            releaseSpeed = D(heldSpeed);   // arm units/s, like every reported length
             System.Array.Copy(heldShare, share, share.Length);
             int end = Mathf.Min(historyMark, historyLength) - 1;
             backswing = windupTime = forwardSwing = 0f;
@@ -1013,7 +1063,7 @@ namespace Training
                 string G(float[] v, string f) => string.Join(",", v.Select(x => x.ToString(f, System.Globalization.CultureInfo.InvariantCulture)));
                 Debug.Log($"[eval] target {evalTarget} hit {(hit ? 1 : 0)} grasp {(everGrasped ? 1 : 0)} lift {(everLifted ? 1 : 0)} throw {(thrown ? 1 : 0)} gap {(thrown ? minGap : -1f):0.00}"
                     + System.FormattableString.Invariant($" dist {targetDistance:0.0} thrown {maxThrowDistance:0.00} vrel {releaseSpeed:0.00} backswing {backswing:0.0} windup {windupTime:0.000}")
-                    + $" share {G(share, "0.000")} speed {G(peakSpeed, "0")} accel {G(peakAccel, "0")} torque {G(peakTorque, "0")}"
+                    + $" share {G(share, "0.000")} speed {G(peakSpeed, "0")} accel {G(peakAccel, "0")} torque {G(peakTorque.Select(t => t / (U * U)).ToArray(), "0")}"
                     + $" pkc {G(peakContact.Select(c => c ? 1f : 0f).ToArray(), "0")} pkp {G(peakPushing.Select(c => c ? 1f : 0f).ToArray(), "0")}"
                     + $" pkt {G(peakStep.Select(t => (float)(t - releaseStep)).ToArray(), "0")} over {G(overCap.Select(c => (float)c).ToArray(), "0")}"
                     + System.FormattableString.Invariant($" fwd {forwardSwing:0.0}") + $" sspeed {G(peakSustained, "0")} wspeed {G(windowPeak, "0")} gov {G(governed.Select(c => (float)c).ToArray(), "0")}"
@@ -1035,7 +1085,7 @@ namespace Training
                 pb.mass = probePalmMass + ball.mass;
                 probePalmInertia = pb.inertiaTensor; pb.inertiaTensor = probePalmInertia * (pb.mass / probePalmMass);
                 probeShoulder = arm.boneToTransform[1].position; probeDrift = 0f; probeGlitches = 0;
-                ball.isKinematic = true; ball.position = transform.position + Vector3.down * 40f;
+                ball.isKinematic = true; ball.position = transform.position + Vector3.down * W(40f);
                 everLifted = true; everGrasped = true;
                 if (arenaIndex == 0)
                     Debug.Log(System.FormattableString.Invariant($"[pose] grip {Local(Grip).x:0.00} {Local(Grip).y:0.00} {Local(Grip).z:0.00} palm {Local(palm.position).x:0.00} {Local(palm.position).y:0.00} {Local(palm.position).z:0.00}"));
@@ -1052,9 +1102,9 @@ namespace Training
                 // The carry uses the palm body's own velocity at the grip point; a step where it disagrees with the grip's
                 // actual displacement over the last 1/60 s (a spherical joint flipping at its limit teleports the hand) is skipped.
                 Vector3 vel = probePalm.GetPointVelocity(grip);
-                bool glitch = (moved - vel).magnitude > 0.25f * Mathf.Max(vel.magnitude, 4f);
+                bool glitch = (moved - vel).magnitude > 0.25f * Mathf.Max(vel.magnitude, W(4f));
                 if (glitch) probeGlitches++;
-                float low = glitch ? -1f : Carry(pos, vel, TargetSampler.MinY), high = glitch ? -1f : Carry(pos, vel, 4f);
+                float low = glitch ? -1f : Carry(pos, vel, W(TargetSampler.MinY)), high = glitch ? -1f : Carry(pos, vel, W(4f));
                 if (traceSteps > 0 && steps % 4 == 0)
                 {
                     var jp = new System.Text.StringBuilder();
@@ -1064,7 +1114,7 @@ namespace Training
                 }
                 if (low > probeBest)
                 {
-                    probeBest = low; probeBestStep = steps; probeHistoryAtBest = historyLength; probeBestSpeed = vel.magnitude;
+                    probeBest = low; probeBestStep = steps; probeHistoryAtBest = historyLength; probeBestSpeed = D(vel.magnitude);
                     System.Array.Copy(peakSpeed, probePeakSpeed, peakSpeed.Length);
                     ComputeShares(); System.Array.Copy(heldShare, share, share.Length);
                 }
@@ -1078,16 +1128,16 @@ namespace Training
                 System.Array.Copy(keep, share, share.Length);
                 string G(float[] v, string f) => string.Join(",", v.Select(x => x.ToString(f, System.Globalization.CultureInfo.InvariantCulture)));
                 Debug.Log(System.FormattableString.Invariant($"[probe] arena {arenaIndex} carry {probeBest:0.00} high {probeBestHigh:0.00} speed {probeBestSpeed:0.00} at {probeBestStep * Time.fixedDeltaTime:0.000} backswing {backswing:0.0} windup {windupTime:0.000} fwd {forwardSwing:0.0}")
-                    + $" share {G(share, "0.000")} speed {G(probePeakSpeed, "0")} over {G(overCap.Select(c => (float)c).ToArray(), "0")} act {G(action, "0.0000")}" + System.FormattableString.Invariant($" drift {probeDrift:0.00} glitch {probeGlitches}"));
+                    + $" share {G(share, "0.000")} speed {G(probePeakSpeed, "0")} over {G(overCap.Select(c => (float)c).ToArray(), "0")} act {G(action, "0.0000")}" + System.FormattableString.Invariant($" drift {D(probeDrift):0.00} glitch {probeGlitches}"));
                 EndEpisode();
             }
         }
 
         /// <summary>
         /// Horizontal distance from the shoulder at which a drag-free flight from p with velocity v comes down through height y,
-        /// or -1 if it never does or lands outside the target azimuths (60 degrees either side of -z, plus 5).
+        /// or -1 if it never does or lands outside the target azimuths (60 degrees either side of -z, plus 5); in arm units.
         /// </summary>
-        static float Carry(Vector3 p, Vector3 v, float y)
+        float Carry(Vector3 p, Vector3 v, float y)
         {
             float g = -Physics.gravity.y, a = 0.5f * g, b = -v.y, c = y - p.y; // a t^2 + b t + c = 0
             float disc = b * b - 4f * a * c;
@@ -1097,12 +1147,15 @@ namespace Training
             float x = p.x + v.x * t, z = p.z + v.z * t;
             float az = Mathf.Atan2(x, -z) * Mathf.Rad2Deg;
             if (Mathf.Abs(az) > TargetSampler.AzimuthSpread + 5f) return -1f;
-            return new Vector2(x, z).magnitude;
+            return D(new Vector2(x, z).magnitude);
         }
 
         void DumpArm()
         {
             var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var first = bodies[0];
+            Debug.Log(string.Format(inv, "[arm] world_scale {0:0.000000} contactOffset {1:0.000000} bounceThreshold {2:0.0000} sleepThreshold {3:0.00000000} body sleepThreshold {4:0.00000000} maxDepenetration {5:0.0000} arm body {6:0.0000} ball {7:0.0000} collider contactOffset {8:0.000000}",
+                U, Physics.defaultContactOffset, Physics.bounceThreshold, Physics.sleepThreshold, first.sleepThreshold, Physics.defaultMaxDepenetrationVelocity, first.maxDepenetrationVelocity, ball.maxDepenetrationVelocity, handColliders.First().contactOffset));
             for (int i = 0; i < drives.Count; i++)
             {
                 var (b, axis, lo, hi) = drives[i];

@@ -7,7 +7,21 @@ Clark, on the site clips: "oh lets scale it down to real size too and real gravi
 
 The arm is 20.7 units long and the sim ran at 9.81 units/s², so for its size gravity was 1/27 of real: everything fell slowly, and the clips looked floaty.
 A real arm about 0.75 m long under 9.81 m/s² moves exactly like this arm under 27 × 9.81 units/s², once each is played at its own speed (Froude similarity: lengths ×L, times ×√L).
-So `gravity_scale 27` is real gravity for a human-sized arm, and shrinking the scene to metres instead would change nothing on screen; it would only move PhysX's fixed tolerances (contact offset, sleep thresholds) against a ~1 cm finger.
+`gravity_scale 27` with `froude 1` is that, in a scene still 20.7 units long (about 20 m, if a unit were a metre).
+
+## Size
+
+Clark: "oh lets scale it down to real size too and real gravity". `gravity_scale 27` alone was ruled not enough: the scene itself is real size.
+`world_scale` (environment parameter, default 1) is the metres per arm unit; `real_size` runs at 1/27, so the arm is 20.7/27 = 0.77 m, the ball (radius 0.6 units) 2.2 cm, and `gravity_scale 1` is 9.81 m/s².
+Before (top) and after (bottom) at 4 s of rl-learn, rl-01..03: `docs/media/real-size/sheet.jpg`; clips beside it.
+`ThrowAgent.Build` makes the scene once, at the first episode (the parameter reaches the player with the first reset; a later change throws), scaling:
+
+- the arm, built scaled under an inactive parent so its ArticulationBody anchors scale with it, and the ground, pedestal, ball, target and arena spacing;
+- torques, drive gains and force limits by U² (U = world_scale; the masses are kept): lengths ×U, times ×1, speeds ×U, accelerations ×U, torques ×U²;
+- PhysX's absolute tolerances: contact offset, bounce threshold, sleep threshold (by U²) and max depenetration speed, so a 1 cm finger is not inside a 1 cm tolerance (the `[arm]` line in the player log prints them).
+
+Times do not change, so the 240 Hz physics step and the 30 Hz decisions stay as they were; with `froude 1` the speed caps follow the gravity in arm units, √(gravity_scale / U) = √27 in both scenes.
+Everything the agent observes, is rewarded on and reports is divided back to arm units (`D` in `ThrowAgent.cs`): the held-out targets, the reach ramp, `gap`, throw distance and release speed are the same numbers at any `world_scale`, so a policy trained at one scale runs at the other and the tables below compare directly.
 
 `froude 1` (`ThrowAgent.cs`) makes the arm keep pace with the stronger gravity, as a real arm's muscles do relative to its weight:
 
@@ -24,6 +38,7 @@ What stays in real time is the decision rate (30 Hz) and the action smoothing, s
 | `gravity_real` | `far_elbow` | ×1.5 → ×27 over 8 lessons (×1.5 every 0.75M), real from 5.25M | 10M |
 | `gravity_real2` | `gravity_real` | ×27 | 10M |
 | `gravity_energy` | `gravity_real` | ×27, with `energy_cost 7` | 10M |
+| `real_size` | `gravity_energy` | real size (`world_scale` 1/27) and 9.81 m/s², `energy_cost 7` | 10M (about 8.6 h of wall time, with queue pauses and one resume at 7.23M) |
 
 `gravity_real` anneals gravity on a fixed schedule (`measure: progress`): it advances whether or not the policy has caught up.
 Mean training reward fell from ~1.0 before the ramp to 0.18 at 6M and was back to 0.32 at 10M.
@@ -38,6 +53,18 @@ Held-out set (240 throws, 8 arenas, deterministic), at real gravity (`gravity_sc
 | `gravity_real` 10M | **49 / 240 (20%)** | 74 / 5 / 0 / 0% | 26 / 22 / 17 / 14 | 0.042 |
 | `gravity_real2` 10M | **87 / 240 (36%)** | 79 / 52 / 12 / 0% | 26 / 36 / 21 / 14 | 0.047 |
 | `gravity_energy` 10M | **72 / 240 (30%)** | 73 / 44 / 0 / 0% | 27 / 33 / 14 / 14 | 0.037 |
+| `real_size` 10M (real-size scene) | **82 / 240 (34%)** | 68 / 60 / 8 / 0% | 26 / 36 / 20 / 14 | 0.036 |
+
+At real size and real gravity the arm throws as well as before: 82 / 240 against 72 / 240, a difference inside the noise (one standard error is about 7 hits at p ≈ 0.32, n = 240).
+`real_size` is evaluated in the real-size scene (`world_scale` 1/27, `gravity_scale 1`), with lengths in arm units.
+
+`gravity_energy`, untrained for the new scene, on the same 240 throws at each `world_scale` (`gravity_scale` = 27 × `world_scale`, so gravity in arm units stays 27):
+
+| `world_scale` | 1 | 0.5 | 0.2 | 1/27 (real size) |
+|---|---|---|---|---|
+| Hits | 75 / 240 | 78 / 240 | 72 / 240 | 56 / 240 |
+
+The unchanged player scores 72 / 240 on that policy. The loss shows only at the smallest scale; the fine-tune (`real_size`) recovered it.
 
 For scale, `far_elbow` at its own (1/27) gravity hits 63% of the same set (`docs/FAR.md`).
 At real gravity `gravity_real` hit the near targets, but its throws carried 14–17 units against targets 58–70 out.
@@ -57,7 +84,7 @@ Made by `tools/train/grid.sh` (`--set gravity_scale=<lesson value>` per tile; `f
 
 ## Evaluating
 
-`ml/eval.py` sets the run's own environment parameters (`results/<run>/configuration.yaml`, each curriculum's last lesson), so a gravity run is evaluated at ×27 with no flags; evaluate an older policy at real gravity with `--set froude=1 --set gravity_scale=27`.
+`ml/eval.py` sets the run's own environment parameters (`results/<run>/configuration.yaml`, each curriculum's last lesson), so a gravity run is evaluated at ×27 with no flags; evaluate an older policy at real gravity with `--set froude=1 --set gravity_scale=27`, and in the real-size scene with `--set froude=1 --set gravity_scale=1 --set world_scale=0.037037037` (a `real_size` policy needs none).
 Before that, the player got only eval's own parameters, and a policy trained with `pose_relative 1` never closed its hand (0 of 240 for both policies above).
 
 ```
@@ -66,3 +93,4 @@ uv run --project ml python ml/eval.py ml/results/far_elbow/Throw/Throw-8000035.o
 ```
 
 Runs: `tools/train/train.sh gravity_real --init far_elbow --config gravity_real.yaml`, then `tools/train/train.sh gravity_real2 --init gravity_real --config gravity_real2.yaml` and `tools/train/train.sh gravity_energy --init gravity_real --config gravity_energy.yaml`.
+Then `tools/train/train.sh real_size --init gravity_energy --config real_size.yaml` (real size).
