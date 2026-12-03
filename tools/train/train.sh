@@ -4,6 +4,8 @@
 # Builds the Windows player when it is missing (or with --build), then runs mlagents-learn in the background.
 # The trainer's network runs on the CPU with 8 threads (ml/learn.py): measured by tools/train/bench_trainer.py (5 reps x 3 timed
 # rounds of 65536 steps), RSS 0.88 GB against 1.86 GB on the GPU, and 10.29 s per round (median) against 9.86 s: 4% slower in the median.
+# Live, at the same load (tools/train/ab_device.sh gravity_energy, 12 envs, 2026-12-02): 1009 and 1166 steps/s on the CPU against
+# 1044 and 1126 on the GPU (pairs within 4% either way), trainer RSS 1081 MB (PSS 854) against 1799 MB (PSS 1583).
 # It always runs under the machine queue (~/.agentworld/bin/heavy --ram, asking TRAIN_RAM, default 2G):
 # at each checkpoint tools/train/gated.sh asks the queue whether a waiting job needs the room, and if so the trainer
 # saves and exits and the run queues again and resumes from that checkpoint.
