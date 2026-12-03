@@ -79,8 +79,13 @@ PY
   flags=(${RESUME[@]+"${RESUME[@]}"})
   while true; do
     rc=0; chunk ${flags[@]+"${flags[@]}"} || rc=$?
-    # 75 is gated.sh's: the run gave its place up at a checkpoint, so queue and resume. Anything else (finished, stopped, crashed) ends it.
+    # 75 is gated.sh's: the run gave its place up (at a checkpoint, or at once for a game), so (after the game) queue and resume. Anything else (finished, stopped, crashed) ends it.
     [[ $rc == 75 ]] || exit $rc
+    if "$ROOT/tools/win/in_game.sh"; then
+      echo "== waiting for the PI to leave the game"
+      while "$ROOT/tools/win/in_game.sh"; do P=60; sleep $P; done
+      echo "== the game is over"
+    fi
     echo "== queueing to resume"; flags=(--resume)
   done
 ) >> "ml/results/logs/$RUN.log" 2>&1 < /dev/null &
