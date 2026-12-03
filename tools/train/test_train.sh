@@ -28,4 +28,8 @@ chk 1 "explorer 0 0 1920 1080 0 0 1920 1080 1"         # the desktop
 chk 1 "LockApp 0 0 1920 1080 0 0 1920 1080 1"          # the lock screen
 chk 1 "game 1920 0 3840 1080 1920 0 3840 1080 0"       # fullscreen on the second monitor
 chk 1 ""                                               # no foreground window
+# Every tracked script is committed executable: this repo's core.fileMode is false, so a mode-644 script ran only where someone had
+# chmodded it by hand, and train.sh calling in_game.sh in a fresh checkout would fail (126) and read as "not in game" (2026-12-02).
+bad="$(git -C "$dir" ls-files -s '*.sh' | awk '$1 != "100755" {print $4}')"
+[[ -z "$bad" ]] || { echo "FAIL: committed without the executable bit (git update-index --chmod=+x): $bad"; exit 1; }
 echo ok
