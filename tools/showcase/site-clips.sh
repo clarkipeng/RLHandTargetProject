@@ -30,17 +30,19 @@ FADE=0.25
 CALM=0.5   # seconds the clip holds its first frame: the site wants a calm first half second
 
 # Segment: reel name, take name, policy (an .onnx under ml/), take length in seconds, then any extra eval.py arguments.
-# Every policy plays at real gravity (gravity_scale 27, froude 1: docs/GRAVITY.md): the run's own configuration.yaml sets it
-# (eval.py refuses a policy without one), and far_elbow, which never trained at it, is given it here.
+# Every policy plays in the real-size scene (world_scale 1/27: an arm 0.77 m long, gravity_scale 1 = 9.81 m/s^2: docs/GRAVITY.md, "Size"):
+# real_size's own configuration.yaml sets it (eval.py refuses a policy without one); the policies trained at the old scale
+# are given it here (RS), so each one plays the same scene with the observations and held-out targets it knows in arm units.
 # A take is the policy's rollout on the 24 held-out targets, one arena, deterministic, recorded by eval.py (which checks the
 # take's gravity and that every hit ends its episode). A segment's reel (Assets/Showcase/Reels) names the episodes it shows.
+RS="--set world_scale=0.037037037 --set gravity_scale=1 --set froude=1"
 SEGMENTS="
-real-early far_elbow results/far_elbow/Throw/Throw-8000035.onnx 60 --set froude=1 --set gravity_scale=27
-real-mid gravity_real results/gravity_real/Throw/Throw-10000042.onnx 120
-real-final gravity_energy results/gravity_energy/Throw/Throw-10000001.onnx 240
-rl-01-throws gravity_energy results/gravity_energy/Throw/Throw-10000001.onnx 240
-rl-02-throws gravity_energy results/gravity_energy/Throw/Throw-10000001.onnx 240
-rl-03-throws gravity_energy results/gravity_energy/Throw/Throw-10000001.onnx 240
+real-early far_elbow results/far_elbow/Throw/Throw-8000035.onnx 60 $RS
+real-mid gravity_real results/gravity_real/Throw/Throw-10000042.onnx 120 $RS
+real-final real_size results/real_size/Throw/Throw-10000007.onnx 240
+rl-01-throws real_size results/real_size/Throw/Throw-10000007.onnx 240
+rl-02-throws real_size results/real_size/Throw/Throw-10000007.onnx 240
+rl-03-throws real_size results/real_size/Throw/Throw-10000007.onnx 240
 "
 # Clip: site file name, then its segments in order, crossfaded.
 # rl-learn: the arm that never trained at real gravity throws short, the first real-gravity run reaches the near targets
@@ -56,7 +58,7 @@ rl-03 rl-03-throws
 ONLY="${ONLY:-}"   # ONLY="rl-01 rl-02" renders just those clips (and the segments they use)
 [[ -n "$ONLY" ]] && CLIPS="$(grep -E "^(${ONLY// /|}) " <<< "$CLIPS")"
 NEEDED=" $(awk '{$1=""; print}' <<< "$CLIPS" | tr '\n' ' ') "
-STAGE="$TAKES/gravity_energy-s$SEED.take"   # one stage for every segment, so the cuts match
+STAGE="$TAKES/real_size-s$SEED.take"   # one stage for every segment, so the cuts match
 
 # Each output keeps a .key file: the content hash of everything it was made from, so a change to a policy, a reel or the
 # code redoes exactly what depends on it (file times would not: a fresh checkout makes every input look new). A take is
@@ -73,7 +75,7 @@ while read -r reel name onnx seconds args; do
   [[ -f "$take" && "$(cat "$take.key" 2>/dev/null)" == "$want" ]] && continue
   echo "== record $name ($seconds s)"
   # eval.py exits non-zero if the take's gravity does not match its fall, or a hit is not at an episode's end
-  (cd ml && uv run --frozen python eval.py "$onnx" --take "$take.part" --seconds "$seconds" --port 6520 $args | tail -1)
+  (cd ml && uv run --frozen python eval.py "$onnx" --take "$take.part" --seconds "$seconds" --port 6520 $args </dev/null | tail -1)   # no stdin: the eval would read the rest of SEGMENTS
   mv "$take.part" "$take"; echo "$want" > "$take.key"
 done <<< "$SEGMENTS"
 

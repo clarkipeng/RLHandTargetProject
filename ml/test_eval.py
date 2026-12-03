@@ -19,6 +19,7 @@ environment_parameters:
     - value: {sampler_type: constant, sampler_parameters: {seed: 3, value: 27.0}}
       name: g27
   froude: 1.0
+  world_scale: 0.037037037
   jitter:
     sampler_type: uniform
     sampler_parameters: {min_value: 0, max_value: 1}
@@ -32,7 +33,7 @@ with tempfile.TemporaryDirectory() as d:
     except SystemExit: pass
     (run / "configuration.yaml").write_text(CONFIG)
     got = ev.run_params(onnx)
-    assert got == {"pose_relative": 1.0, "gravity_scale": 27.0, "froude": 1.0}, got
+    assert got == {"pose_relative": 1.0, "gravity_scale": 27.0, "froude": 1.0, "world_scale": 0.037037037}, got   # world_scale reaches the player like any parameter
     (run / "configuration.yaml").write_text("")   # a resume interrupted mid-write leaves it empty
     try: ev.run_params(onnx); raise AssertionError("empty config must refuse, not fall back to defaults")
     except SystemExit: pass
@@ -46,4 +47,15 @@ with tempfile.TemporaryDirectory() as d:
     assert "energy" not in old and old["gov"] == [0, 0, 0, 0], old
     assert new["energy"] == 0.0123 and new["gov"] == [0, 0, 0, 0], new
     assert ev.summarize([new])["energy"] == 0.0123
+
+# real_size.yaml is gravity_energy.yaml in a scene at real size: 1/27 m per arm unit and real gravity (the arm 0.77 m), nothing else changed.
+import yaml
+cfg = Path(__file__).parent / "config"
+base, real = (yaml.safe_load((cfg / f"{n}.yaml").read_text()) for n in ("gravity_energy", "real_size"))
+be, re_ = base["environment_parameters"], real["environment_parameters"]
+assert be["gravity_scale"] == 27.0 and "world_scale" not in be
+assert abs(re_["world_scale"] - 1 / 27) < 1e-8 and re_["gravity_scale"] == 1.0 and re_["froude"] == 1.0, re_
+assert abs(re_["gravity_scale"] / re_["world_scale"] - be["gravity_scale"]) < 1e-5, "gravity in arm units must stay 27 (9.81 m/s^2 at 1/27 m per unit)"
+assert {k: v for k, v in re_.items() if k not in ("world_scale", "gravity_scale")} == {k: v for k, v in be.items() if k != "gravity_scale"}
+assert {k: v for k, v in real.items() if k != "environment_parameters"} == {k: v for k, v in base.items() if k != "environment_parameters"}
 print("ok")

@@ -18,8 +18,11 @@ public class SimCharController : MonoBehaviour
     // public static MocapDB db;
     public static int nbones = 12;
 
-    void Start()
+    // Unity calls Start a frame after the arm is created; ThrowAgent builds the arm inside a physics step and needs the drives set
+    // up at once (it reads their gains), so it calls Start itself. A second call, by Unity, does nothing.
+    public void Start()
     {
+        if (_config != null) return;
         _config = ConfigManager.Instance;
         // db = MocapDB.Instance;
         //foreach (var t in GetComponentsInChildren<Transform>())

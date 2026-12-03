@@ -1,0 +1,68 @@
+# Real size (PI, 2026-12-02: "oh lets scale it down to real size too and real gravity"): gravity_energy fine-tuned in a scene built
+# at real size. world_scale 1/27 puts the arm 0.77 m long (20.7 units x 1/27 m), the ball and targets scaled with it, and
+# gravity_scale 1 is then 9.81 m/s^2. Lengths x 1/27, times x 1, speeds x 1/27, accelerations x 1/27, torques x 1/27^2 (the masses
+# are kept); the policy sees and is scored in arm units, so its observations and the held-out targets are the same numbers as in
+# gravity_energy (froude 1 with gravity_scale 27 and world_scale 1), and the rewards are unchanged. docs/GRAVITY.md, "Size".
+# Everything else is gravity_energy.yaml: the energy cost, the elbow bonus, the squirt cost, the held start and the reach ramp.
+behaviors:
+  Throw:
+    trainer_type: ppo
+    hyperparameters:
+      batch_size: 4096
+      buffer_size: 65536
+      learning_rate: 0.0003
+      beta: 0.0002   # windup13 ran 0.001 to 7M; 0.003 kept the action noise near its initial sigma (~0.87 after 9M steps of windup10-11)
+      epsilon: 0.2
+      lambd: 0.95
+      num_epoch: 3
+      learning_rate_schedule: constant
+    network_settings:
+      normalize: true
+      hidden_units: 256
+      num_layers: 3
+    reward_signals:
+      extrinsic:
+        gamma: 0.99
+        strength: 1.0
+    keep_checkpoints: 200
+    checkpoint_interval: 1000000
+    max_steps: 10000000
+    time_horizon: 128
+    summary_freq: 100000
+    threaded: false
+
+environment_parameters:
+  eval_target: -1.0
+  # Held start (start_held, ThrowAgent.cs): the ball begins closed in the hand, the pedestal is lowered out of the swing's way,
+  # and the curriculum skips grasp and lift: windup08 never got from the pedestal grasp to a lift on the capped arm.
+  start_held: 1.0
+  held_close: -1.0
+  ped_y: -14.5
+  # The ramp only, here from 70 out (half the targets still anywhere from 22), aiming from the first step: windup10's throw lesson (anywhere 10-34 out) taught one 16-unit
+  # throw, and the ramp's default start (26) then left it at 1% hits for 2M steps.
+  reach_start: 70.0
+  # Past 72 a direct swing cannot reach: the ramp to 92 asks for the wind-up the probe needed there.
+  reach_max: 92.0
+  squirt_cost: 1.0
+  elbow_bonus: 0.5
+  energy_cost: 7.0
+  froude: 1.0
+  # World at real size: 1/27 m per arm unit, real gravity. The scene is built once, at the first episode (ThrowAgent.Build).
+  world_scale: 0.037037037
+  gravity_scale: 1.0
+  # Actions relative to the start pose (the shoulder 45 degrees forward, the fingers closed on the ball): 0 holds it.
+  pose_relative: 1.0
+  # The ramp advances at 45% frontier hits (default 60%): with the action noise of a fresh policy about a third of the
+  # training throws are let go early, so 60% stalled the ramp (windup13: +0.7 reach per 1M steps) while deterministic
+  # evaluation throws 97% of the time.
+  # Here 30%: nat_squirt ended at 71 out with its frontier throws hitting 33%, under the 45% that would move the ramp on.
+  reach_threshold: 0.3
+  # The speed clamp leaves room for the gain one physics step adds (passive whip took the wrist to 390 deg/s against 300).
+  speed_predict: 1.0
+  lesson: 3.0
+
+engine_settings:
+  time_scale: 100
+  target_frame_rate: -1
+  capture_frame_rate: 0
+  no_graphics: true
