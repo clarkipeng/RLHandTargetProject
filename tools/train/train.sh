@@ -2,6 +2,9 @@
 # Headless PPO training of the throw curriculum on this PC: Windows training players, Linux mlagents-learn.
 #   tools/train/train.sh <run_id> [--build] [--resume] [--envs 6] [--arenas 8]
 # Builds the Windows player when it is missing (or with --build), then runs mlagents-learn in the background.
+# WIN_ROOT (default /mnt/c/agentworld/rlhand) is the Windows mirror that tools/win/sync.sh fills and the player is built in. Sessions sharing it
+# overwrite each other's source and build (2026-12-02: a probe trained on another session's player, without its branch's terms); a session that
+# changes C# sets its own, e.g. WIN_ROOT=/mnt/c/agentworld/rlhand_<name>, for both build.sh and train.sh.
 # The trainer's network runs on the CPU with 8 threads (ml/learn.py): measured by tools/train/bench_trainer.py (5 reps x 3 timed
 # rounds of 65536 steps), RSS 0.88 GB against 1.86 GB on the GPU, and 10.29 s per round (median) against 9.86 s: 4% slower in the median.
 # Live, at the same load (tools/train/ab_device.sh gravity_energy, 12 envs, 2026-12-02): 1009 and 1166 steps/s on the CPU against
@@ -28,7 +31,7 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac; shift
 done
-WIN_ROOT=/mnt/c/agentworld/rlhand
+WIN_ROOT="${WIN_ROOT:-/mnt/c/agentworld/rlhand}"
 PLAYER="$WIN_ROOT/Builds/Throw/Throw.exe"
 if [[ $BUILD == 1 || ! -f "$PLAYER" ]]; then
   echo "== build the training player"
