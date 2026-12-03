@@ -1,0 +1,93 @@
+# Far targets by a gravity curriculum (backlog 3d260, PI: "hmm maybe make objective further so it can learn better throwing motions this is good for now though but keep working").
+# At real size and real gravity far targets are never hit, so a far reward there is shaping only (docs/GRAVITY.md, "Far targets").
+# far_wide (real_size plus closeness scale 25, wind-up bonus, energy_cost 2, targets 76-80 out) is fine-tuned in the same real-size scene
+# while gravity rises from the arm's own 9.81 units/s^2 (gravity in arm units g = gravity_scale / world_scale = 1, where far_elbow
+# reached 76-92 out, docs/FAR.md) to real (g = 27, gravity_scale 1) in x1.5 steps, so a far throw that hits at low gravity is kept
+# and strengthened as gravity rises. A lesson ends when the mean reward holds 0.95 (about 30% hits, the reach ramp's own threshold);
+# the last lesson is real gravity, which eval.py takes.
+# froude 1 throughout, as in every real-gravity run: the speed caps, torque caps and servo gain follow sqrt(g) and g (tempo 1 at g = 1,
+# the unscaled arm far_elbow trained on, sqrt(27) at real gravity), so a throw keeps its shape and the final lesson is real_size's arm exactly;
+# what rises is the timing difficulty (30 Hz decisions and action smoothing stay in real time).
+# Everything else is far_wide: gap_scale 25, windup_bonus 0.5 (never annealed), energy_cost 2, beta 0.001, reach 80 to 92.
+behaviors:
+  Throw:
+    trainer_type: ppo
+    hyperparameters:
+      batch_size: 4096
+      buffer_size: 65536
+      learning_rate: 0.0003
+      beta: 0.001
+      epsilon: 0.2
+      lambd: 0.95
+      num_epoch: 3
+      learning_rate_schedule: constant
+    network_settings:
+      normalize: true
+      hidden_units: 256
+      num_layers: 3
+    reward_signals:
+      extrinsic:
+        gamma: 0.99
+        strength: 1.0
+    keep_checkpoints: 200
+    checkpoint_interval: 1000000
+    max_steps: 3000000
+    time_horizon: 128
+    summary_freq: 100000
+    threaded: false
+
+environment_parameters:
+  eval_target: -1.0
+  start_held: 1.0
+  held_close: -1.0
+  ped_y: -14.5
+  reach_start: 80.0
+  reach_max: 92.0
+  gap_scale: 25.0
+  windup_bonus: 0.5
+  windup_bonus_end: 92.0
+  squirt_cost: 1.0
+  elbow_bonus: 0.5
+  energy_cost: 2.0
+  froude: 1.0
+  # World at real size: 1/27 m per arm unit. The scene is built once, at the first episode (ThrowAgent.Build).
+  world_scale: 0.037037037
+  # gravity_scale = g / 27 for g = 1, 1.5, 2.3, 3.4, 5, 7.6, 11.4, 17, 27 (gravity_real's steps, from g = 1); 1 is 9.81 m/s^2.
+  gravity_scale:
+    curriculum:
+      - name: g1
+        value: 0.037037
+        completion_criteria: { measure: reward, behavior: Throw, signal_smoothing: true, min_lesson_length: 2000, threshold: 0.95 }
+      - name: g1.5
+        value: 0.055556
+        completion_criteria: { measure: reward, behavior: Throw, signal_smoothing: true, min_lesson_length: 2000, threshold: 0.95 }
+      - name: g2.3
+        value: 0.085185
+        completion_criteria: { measure: reward, behavior: Throw, signal_smoothing: true, min_lesson_length: 2000, threshold: 0.95 }
+      - name: g3.4
+        value: 0.125926
+        completion_criteria: { measure: reward, behavior: Throw, signal_smoothing: true, min_lesson_length: 2000, threshold: 0.95 }
+      - name: g5
+        value: 0.185185
+        completion_criteria: { measure: reward, behavior: Throw, signal_smoothing: true, min_lesson_length: 2000, threshold: 0.95 }
+      - name: g7.6
+        value: 0.281481
+        completion_criteria: { measure: reward, behavior: Throw, signal_smoothing: true, min_lesson_length: 2000, threshold: 0.95 }
+      - name: g11.4
+        value: 0.422222
+        completion_criteria: { measure: reward, behavior: Throw, signal_smoothing: true, min_lesson_length: 2000, threshold: 0.95 }
+      - name: g17
+        value: 0.629630
+        completion_criteria: { measure: reward, behavior: Throw, signal_smoothing: true, min_lesson_length: 2000, threshold: 0.95 }
+      - name: g27
+        value: 1.0
+  pose_relative: 1.0
+  reach_threshold: 0.3
+  speed_predict: 1.0
+  lesson: 3.0
+
+engine_settings:
+  time_scale: 100
+  target_frame_rate: -1
+  capture_frame_rate: 0
+  no_graphics: true

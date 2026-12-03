@@ -141,6 +141,8 @@ namespace Training
         float energyCost, energy;
         float effortCost;                         // effort_cost: per second of held ball, times the mean (shoulder..wrist torque / cap)^2
         float sequenceBonus;                      // sequence_bonus: at release, times the share of proximal-to-distal peak orderings
+        float gapScale = 8f;                      // gap_scale: arm units over which the closeness rewards (predicted gap at release, final gap) fall by 1/e;
+                                                  // a throw 50 short of a far target earns e^-6 of them at 8, e^-2 at 25 (docs/GRAVITY.md, "Far targets")
         float squirtCost;                         // squirt_cost: at release, times the share of the ball's speed it had relative to
                                                   // the palm (squeezed out by the fingers rather than carried by the arm)
         float elbowBonus;                         // elbow_bonus: at release, times the elbow's share of the ball's speed (full at 0.25):
@@ -309,7 +311,7 @@ namespace Training
             // policy sees the same numbers; the 30 Hz decisions and the action smoothing stay in real time, which is what makes
             // a higher gravity harder. g is the gravity in arm units (gravity_scale / world_scale): 27 in both real-gravity scenes.
             // The torque caps and drive gains are for the arm at world_scale 1, in torque units of the masses (kept): x U^2.
-            float gScale = Mathf.Max(0.1f, p.GetWithDefault("gravity_scale", 1f));
+            float gScale = Mathf.Max(0.01f, p.GetWithDefault("gravity_scale", 1f));   // 0.037 at world_scale 1/27 is the arm's own 9.81 units/s^2
             tempo = p.GetWithDefault("froude", 0f) > 0.5f ? Mathf.Sqrt(gScale / U) : 1f;
             for (int i = 0; i < speedCap.Length; i++) { speedCap[i] *= tempo; torqueCap[i] *= tempo * tempo * U * U; }
             // joint_lo_<i> / joint_hi_<i> (degrees): a narrower physical range for drive i, e.g. a human wrist. Actions still map
@@ -368,6 +370,7 @@ namespace Training
             energyCost = p.GetWithDefault("energy_cost", 0f);
             sequenceBonus = p.GetWithDefault("sequence_bonus", 0f);
             squirtCost = p.GetWithDefault("squirt_cost", 0f);
+            gapScale = Mathf.Max(1f, p.GetWithDefault("gap_scale", 8f));
             elbowBonus = p.GetWithDefault("elbow_bonus", 0f);
             smoothing = Mathf.Clamp(p.GetWithDefault("action_smoothing", 0.25f), 0.01f, 1f); // per physics step: 0.25 ~ 13 ms, 0.05 ~ 80 ms
             windupBonus = p.GetWithDefault("windup_bonus", 0f);
@@ -830,7 +833,7 @@ namespace Training
                         // Immediate feedback on the throw itself: how close the ball's ballistic flight will pass the target.
                         float predicted = D(PredictedGap(releasePoint, ball.velocity));
                         Academy.Instance.StatsRecorder.Add("Task/PredictedGap", predicted);
-                        AddReward(0.5f * Mathf.Exp(-Mathf.Max(0f, predicted) / 8f));
+                        AddReward(0.5f * Mathf.Exp(-Mathf.Max(0f, predicted) / gapScale));
                     }
                 }
             }
@@ -863,7 +866,7 @@ namespace Training
             bool timeout = steps * Time.fixedDeltaTime >= EpisodeSeconds;
             if (landed || flewAway || timeout || (thrown && steps * Time.fixedDeltaTime >= EpisodeSeconds))
             {
-                if (thrown && lesson >= 2) AddReward(0.25f * Mathf.Exp(-Mathf.Max(0f, minGap) / 8f));
+                if (thrown && lesson >= 2) AddReward(0.25f * Mathf.Exp(-Mathf.Max(0f, minGap) / gapScale));
                 if (landed && !thrown) AddReward(-potential - 0.1f); // dropped: hand back the shaping (terminal potential 0) and a little more
                 bool heldOn = timeout && !landed && !thrown && lesson >= 2;
                 if (heldOn) AddReward(-potential); // throw lessons: holding on to the end is worth nothing; any throw beats it
