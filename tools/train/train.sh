@@ -37,10 +37,12 @@ if [[ $BUILD == 1 || ! -f "$PLAYER" ]]; then
   echo "== build the training player"
   tools/train/build.sh || exit 1
 fi
-# Each run trains on its own copy of the player, taken at its first launch (or with --build): the shared build is
-# rebuilt by any worktree, and a player built without this branch's terms would train without them and say nothing.
+# Each run trains on its own copy of the player, taken fresh at every start that is not a --resume: the shared build is
+# rebuilt by any worktree, and a player built without this branch's terms would train without them and say nothing. A
+# resume keeps the copy, so a run trains on one player throughout; a new run under an old id gets the current build
+# (2026-12-03: a stand probe reusing its id ran the previous probe's copy, without the change it was testing).
 RUN_PLAYER="$WIN_ROOT/Builds/runs/$RUN"
-if [[ $BUILD == 1 || ! -f "$RUN_PLAYER/Throw.exe" ]]; then
+if [[ $BUILD == 1 || "${RESUME[*]}" != --resume || ! -f "$RUN_PLAYER/Throw.exe" ]]; then
   rm -rf "$RUN_PLAYER"; mkdir -p "$RUN_PLAYER"
   cp -a "$(dirname "$PLAYER")"/{Throw.exe,Throw_Data,MonoBleedingEdge,UnityPlayer.dll} "$RUN_PLAYER/"
   echo "player copied to $RUN_PLAYER"

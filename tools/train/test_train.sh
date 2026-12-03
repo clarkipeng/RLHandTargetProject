@@ -13,6 +13,8 @@ a="$dir/ab_device.sh"
 grep -q 'env --default-signal=INT setsid' "$a" || { echo "FAIL: ab_device.sh does not restore SIGINT and start its own group"; exit 1; }
 grep -q 'kill -INT -- -\$pid' "$a" || { echo "FAIL: ab_device.sh does not send SIGINT to the trainer's group"; exit 1; }
 if grep -qE 'kill (-TERM |-INT )?\$pid' "$a"; then echo "FAIL: ab_device.sh signals the trainer alone"; exit 1; fi
+# A run that is not a --resume takes a fresh copy of the player: a new run under an old id kept the old copy (2026-12-03).
+grep -q 'if \[\[ \$BUILD == 1 || "\${RESUME\[\*\]}" != --resume || ! -f "\$RUN_PLAYER/Throw.exe" \]\]' "$f" || { echo "FAIL: train.sh does not refresh the run's player copy on every start that is not a --resume"; exit 1; }
 # Pausing while the PI is in a game (tools/win/in_game.sh): gated.sh saves and exits 75 on it, train.sh waits before it queues again.
 g="$dir/gated.sh"
 grep -q 'win/in_game.sh' "$g" && grep -q 'the PI is in a game: saving and pausing"; yielded=1; kill -INT "\$child"' "$g" || { echo "FAIL: gated.sh does not yield on in_game"; exit 1; }
