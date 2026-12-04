@@ -4,7 +4,7 @@
   Never open the Unity editor or any window on the PI's screen.
 - Run Unity through the machine queue (`~/.agentworld/bin/heavy` on both machines) via `tools/unity.sh` or `tools/win/unity.sh`, which take no lock of their own.
 - Python side: `uv` environment in `ml/`, pinned.
-  TensorBoard (`tools/train/board.sh`) and the showcase site (`tools/showcase/serve.sh`) are served on `$AGENTWORLD_SEAT_PORT`.
+  TensorBoard (`tools/train/board.sh`) and the showcase site (`tools/showcase/serve.sh`) are served on `$AGENTWORLD_AGENT_PORT`.
 - Land work as PRs into `main` with clips or stills in the PR; rebase right before merging, then squash-merge.
   Never commit large binaries outside Git LFS.
 - Site media: put `rl-01..03.mp4`, `rl-poster.jpg`, `rl-cover.jpg`, `rl-sheet.jpg`, `rl-clips.json` and `rl.md` in the hub's `~/.agentworld/gallery/site-media`.
