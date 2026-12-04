@@ -110,7 +110,22 @@ The 58 band's 4 / 60 to 10 / 59 (`far`) and 8 / 59 (`far_wide`) is about 1.7 and
 The total, 77 to 88 and 93, is about 1 and 1.5 standard errors. The near bands did not drop.
 
 What it suggests, not shown: the limit is the throwing motion the policy can find under training noise, not the reward or the sampled targets. Release speed in training (30) is well under the deterministic eval's (47-50), so the training noise degrades the very throws a far target needs, and a wider reward, a wind-up bonus and farther targets all left training at the same hit rate.
-Not tried: reducing the training noise (ML-Agents has no fixed action sigma), a gravity curriculum back up from low gravity with far targets (`far_elbow` reached 76-92 out at low gravity, `docs/FAR.md`), or a wind-up reward tied to the target's distance.
+Tried next, and stopped at 1.0M steps: a gravity curriculum back up from low gravity with far targets (`far_elbow` reached 76-92 out at low gravity, `docs/FAR.md`).
+`far_gravity` fine-tuned `far_wide` in the real-size scene (all `far_wide` settings, 80-92 out) with gravity in arm units g = `gravity_scale` / `world_scale` rising 1, 1.5, 2.3, 3.4, 5, 7.6, 11.4, 17, 27 (27 is real), a lesson ending when the smoothed mean reward held 0.95 (about 30% hits), `froude 1` throughout.
+It never left the first lesson (g = 1, `gravity_scale` 0.037, tempo 1, the arm `far_elbow` trained on): over 0 to 1.0M steps mean reward was 0.055-0.077 (`far_wide` at real gravity: 0.74-0.78), `Task/Hit` 0.018-0.029 (0.12), `Task/FrontierHit` 0.000 and `Task/Reach` 80.0 throughout, training throw distance 38-40 (20), predicted gap 28-29 (47), policy entropy -1.24.
+The run was stopped there, not run to its 3M: with reward at 0.07 against a 0.95 threshold no lesson could end, and no held-out eval of the trained policy was made.
+Why it starts so low: `far_wide` was fit to real gravity, and on the same 240 held-out throws at lower gravity (`far_wide` 2.0M, real-size scene, `froude 1`, deterministic) it hits less, not more; its aim is calibrated to real gravity, and its far throws still carry 37-53 at the 58 and 70 bands:
+
+| `gravity_scale` (g) | Hits, all | 30 / 44 / 58 / 70 band hit rate | Mean throw distance (30 / 44 / 58 / 70) |
+|---|---|---|---|
+| 0.037 (1) | 11 / 240 | 17 / 0 / 0 / 0% | 29 / 46 / 37 / 53 |
+| 0.1 (2.7) | 26 / 240 | 28 / 13 / 0 / 0% | 30 / 45 / 41 / 48 |
+| 0.25 (6.8) | 42 / 240 | 42 / 25 / 0 / 0% | 30 / 47 / 45 / 42 |
+| 0.5 (13.5) | 103 / 240 | 62 / 76 / 31 / 0% | 29 / 42 / 37 / 18 |
+| 1 (27, real; table above) | 93 / 240 | 79 / 60 / 14 / 0% | |
+
+The 30 band has 65 throws and the 44 band 60; the 58 and 70 bands share the other 115 (about 58 each); one standard error is about 6 points of hit rate on a band.
+Not tried: reducing the training noise (ML-Agents has no fixed action sigma), starting the curriculum at a gravity where `far_wide` still hits (0.5, 103 / 240, the 58 band at 31%) instead of at g = 1, or a wind-up reward tied to the target's distance.
 
 ## Curriculum
 
