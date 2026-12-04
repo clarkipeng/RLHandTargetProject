@@ -2,12 +2,12 @@
 # The browser live view of the current best policy, for the lab wall.
 #   tools/showcase/serve.sh [take.json]
 # With a take (written by render.sh), publishes it as the current policy; open pages pick it up within 30 s.
-# Always makes sure the site is set up and served on $AGENTWORLD_SEAT_PORT (default 42050, localhost),
+# Always makes sure the site is set up and served on $AGENTWORLD_AGENT_PORT (default 42050, localhost),
 # and points the rl-arm wall at it. TensorBoard (tools/train/board.sh) is proxied at /tensorboard/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SITE="$ROOT/renders/web"
-PORT="${AGENTWORLD_SEAT_PORT:-42050}"
+PORT="${AGENTWORLD_AGENT_PORT:-42050}"
 THREE_VERSION=0.160.0
 mkdir -p "$SITE/takes"
 
@@ -33,8 +33,8 @@ if [[ $# -gt 0 ]]; then
   echo "published $name"
 fi
 
-# Our server already up? (recorded port). Otherwise use the seat port, or the next free one when another program holds it
-# (on the Windows PC, mirrored networking shares ports with Windows, and OneDrive can sit on the seat port).
+# Our server already up? (recorded port). Otherwise use the agent port, or the next free one when another program holds it
+# (on the Windows PC, mirrored networking shares ports with Windows, and OneDrive can sit on the agent port).
 free() { python3 -c "import socket,sys;s=socket.socket();s.bind(('127.0.0.1',int(sys.argv[1])));s.close()" "$1" 2>/dev/null; }
 ours() { curl -s -m 3 -o /dev/null "http://127.0.0.1:$1/viewer.js"; }
 if [[ -f "$SITE/port" ]] && ours "$(cat "$SITE/port")"; then

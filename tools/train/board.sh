@@ -1,5 +1,5 @@
 #!/bin/bash
-# TensorBoard for all runs, behind the seat port: http://localhost:$AGENTWORLD_SEAT_PORT/tensorboard/
+# TensorBoard for all runs, behind the agent port: http://localhost:$AGENTWORLD_AGENT_PORT/tensorboard/
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TB_PORT="${TENSORBOARD_PORT:-42051}"
