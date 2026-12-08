@@ -125,7 +125,18 @@ Why it starts so low: `far_wide` was fit to real gravity, and on the same 240 he
 | 1 (27, real; table above) | 93 / 240 | 79 / 60 / 14 / 0% | |
 
 The 30 band has 65 throws and the 44 band 60; the 58 and 70 bands share the other 115 (about 58 each); one standard error is about 6 points of hit rate on a band.
-Not tried: reducing the training noise (ML-Agents has no fixed action sigma), starting the curriculum at a gravity where `far_wide` still hits (0.5, 103 / 240, the 58 band at 31%) instead of at g = 1, or a wind-up reward tied to the target's distance.
+Tried next: starting where `far_wide` still hits.
+`far_g05` (`ml/config/far_g05.yaml`) fine-tuned `far_wide` for 3M more steps with all its settings, 80-92 out, and `gravity_scale` 0.5, 0.63, 0.79, then 1 (real), each lesson ending at a fixed share of the run (`measure: progress`, 0.25 / 0.5 / 0.75), so the last 0.75M steps are at real gravity.
+Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throws at real gravity (`Throw-3000024`, deterministic):
+
+| Policy | 30 | 44 | 58 | 70 | All |
+|---|---|---|---|---|---|
+| `far_wide` 3M + 2M (table above) | 50 / 63 | 35 / 58 | 8 / 59 | 0 / 60 | 93 / 240 |
+| `far_g05` (`far_wide` + 3M) | 48 / 64 | 37 / 58 | 16 / 59 | 0 / 59 | 101 / 240 |
+
+The total, 93 to 101, is about 1.1 standard errors; the 58 band, 8 to 16 of 59, about 1.8. The 70 band is still 0 and its mean throw distance 15.2 (`far_wide` 14).
+It does not separate the curriculum from the extra 3M steps: `far_wide` was not trained 3M more at real gravity alone.
+Not tried: that control (`far_wide` + 3M at real gravity), reducing the training noise (ML-Agents has no fixed action sigma), or a wind-up reward tied to the target's distance.
 
 ## Curriculum
 

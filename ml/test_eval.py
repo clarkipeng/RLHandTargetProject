@@ -58,4 +58,13 @@ assert abs(re_["world_scale"] - 1 / 27) < 1e-8 and re_["gravity_scale"] == 1.0 a
 assert abs(re_["gravity_scale"] / re_["world_scale"] - be["gravity_scale"]) < 1e-5, "gravity in arm units must stay 27 (9.81 m/s^2 at 1/27 m per unit)"
 assert {k: v for k, v in re_.items() if k not in ("world_scale", "gravity_scale")} == {k: v for k, v in be.items() if k != "gravity_scale"}
 assert {k: v for k, v in real.items() if k != "environment_parameters"} == {k: v for k, v in base.items() if k != "environment_parameters"}
+# far_g05.yaml: far_wide's scene (real size, froude 1) with gravity rising from gravity_scale 0.5 (where far_wide still hits far targets)
+# to real (1, which eval.py takes) on a fixed schedule: lessons end at training progress, since far_wide's reward never reaches a reward threshold.
+fg = yaml.safe_load((cfg / "far_g05.yaml").read_text())["environment_parameters"]
+lessons = fg["gravity_scale"]["curriculum"]
+gs = [l["value"] for l in lessons]
+assert abs(fg["world_scale"] - 1 / 27) < 1e-8 and fg["froude"] == 1.0 and fg["reach_start"] == 80.0 and fg["gap_scale"] == 25.0
+assert gs[0] == 0.5 and gs[-1] == 1.0 and gs == sorted(gs), gs
+ps = [l["completion_criteria"]["threshold"] for l in lessons[:-1]]
+assert all(l["completion_criteria"]["measure"] == "progress" for l in lessons[:-1]) and ps == sorted(ps) and ps[-1] < 1 and "completion_criteria" not in lessons[-1]
 print("ok")
