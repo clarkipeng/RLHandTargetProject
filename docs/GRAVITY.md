@@ -159,7 +159,8 @@ It hits 125 against `far_ctrl`'s 108, about 2.4 standard errors of the differenc
 The 70 band is untouched: 0 / 58, release speed 31.6, backswing 59, thrown 14.5, the same slow motion. In training `Task/SpeedFraction` rose only 0.32 to 0.35 over the 3M steps.
 `far_speed2` trains `far_speed` 3M steps more with the same settings: 122 against 125, no further gain; the 70 band stays 0 / 58 (release speed 30.9, thrown 13.8).
 Across `far_ctrl`, `far_noe`, `far_speed` and `far_speed2`, the fastest release in each 240-throw eval is 105-108 units/s, short of the about 115 a 70 target needs, while the wrist runs at its speed cap.
-Not tried: a larger `speed_bonus`, or a scripted full-effort throw to measure the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
+`ml/probe.py` (docs/WINDUP.md, section 2), the open-loop search for the farthest throw, cannot answer whether 115 is reachable at real size: with `far_speed2`'s parameters it found a best carry of 32.3 (release speed 63, backswing 0, the ball drifting 14 in the hand, several generations with no valid throw), under the 56.9 the policy itself throws, and the same to the digit with `pose_relative` 0 or 1.
+Not tried: a larger `speed_bonus`; fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
 ## Curriculum
