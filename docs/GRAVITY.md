@@ -134,10 +134,26 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_wide` 3M + 2M (table above) | 50 / 63 | 35 / 58 | 8 / 59 | 0 / 60 | 93 / 240 |
 | `far_g05` (`far_wide` + 3M) | 48 / 64 | 37 / 58 | 16 / 59 | 0 / 59 | 101 / 240 |
 | `far_ctrl` (`far_wide` + 3M at real gravity) | 53 / 64 | 39 / 58 | 16 / 58 | 0 / 60 | 108 / 240 |
+| `far_noe` (`far_ctrl` + 3M, `energy_cost` 0) | 57 / 63 | 36 / 58 | 20 / 59 | 0 / 60 | 113 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
-Not tried: reducing the training noise (ML-Agents has no fixed action sigma), or a wind-up reward tied to the target's distance.
+
+Why the 70 band fails, per band in `far_ctrl`'s held-out eval (means over its 240 throws; release speed in arm units per second):
+
+| Band | Release speed | Backswing (degrees) | Energy | Thrown |
+|---|---|---|---|---|
+| 30 | 55.4 | 23.1 | 0.037 | 25.9 |
+| 44 | 69.8 | 42.1 | 0.049 | 36.6 |
+| 58 | 45.2 | 38.4 | 0.041 | 27.4 |
+| 70 | 30.1 | 55.1 | 0.022 | 14.3 |
+
+At the 70 band the arm winds up furthest, then releases at under half its 44-band speed, with half the energy: a different, worse motion than the 44-band throw, which would land closer (closeness 0.26 against 0.10 at `gap_scale` 25).
+Its shoulder's share of the release speed falls from 0.38 (44) to -0.07, and the wrist runs at its speed cap for 10.9 steps (0.8 at 44).
+The fastest release in all 240 is 105 units/s (the longest throw 56.9); a 70 target needs about 115 (4.3 m/s), from 70 - 20 units of reach = v² / g at 45 degrees with g = 265 units/s².
+`far_noe` (`ml/config/far_noe.yaml`) tested whether the energy charge holds the far throw back: without it the 70 band is unchanged (release speed 31.4, energy 0.026, thrown 14.6, 0 / 60), and 113 against 108 is inside the noise. The energy charge is not the limit.
+Not tried: a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing), or shaping toward the release speed the target needs.
+Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
 ## Curriculum
 
