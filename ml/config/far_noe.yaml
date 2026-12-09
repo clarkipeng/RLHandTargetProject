@@ -1,0 +1,57 @@
+# far_ctrl with no energy charge (docs/GRAVITY.md, "Far targets"): at the 70 band far_ctrl spends half the energy it spends at 44
+# (0.022 against 0.049) and throws 14, though its 44-band throw (36.6) would land closer. Fine-tuned from far_ctrl for 3M steps,
+# this tests whether energy_cost is what keeps far throws short. A probe only: the PI asked for the energy charge (2026-12-01).
+behaviors:
+  Throw:
+    trainer_type: ppo
+    hyperparameters:
+      batch_size: 4096
+      buffer_size: 65536
+      learning_rate: 0.0003
+      beta: 0.001
+      epsilon: 0.2
+      lambd: 0.95
+      num_epoch: 3
+      learning_rate_schedule: constant
+    network_settings:
+      normalize: true
+      hidden_units: 256
+      num_layers: 3
+    reward_signals:
+      extrinsic:
+        gamma: 0.99
+        strength: 1.0
+    keep_checkpoints: 200
+    checkpoint_interval: 1000000
+    max_steps: 3000000
+    time_horizon: 128
+    summary_freq: 100000
+    threaded: false
+
+environment_parameters:
+  eval_target: -1.0
+  start_held: 1.0
+  held_close: -1.0
+  ped_y: -14.5
+  reach_start: 80.0
+  reach_max: 92.0
+  gap_scale: 25.0
+  windup_bonus: 0.5
+  windup_bonus_end: 92.0
+  squirt_cost: 1.0
+  elbow_bonus: 0.5
+  energy_cost: 0.0
+  froude: 1.0
+  # World at real size: 1/27 m per arm unit. The scene is built once, at the first episode (ThrowAgent.Build).
+  world_scale: 0.037037037
+  gravity_scale: 1.0   # 9.81 m/s^2 throughout
+  pose_relative: 1.0
+  reach_threshold: 0.3
+  speed_predict: 1.0
+  lesson: 3.0
+
+engine_settings:
+  time_scale: 100
+  target_frame_rate: -1
+  capture_frame_rate: 0
+  no_graphics: true
