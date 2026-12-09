@@ -143,6 +143,8 @@ namespace Training
         float sequenceBonus;                      // sequence_bonus: at release, times the share of proximal-to-distal peak orderings
         float gapScale = 8f;                      // gap_scale: arm units over which the closeness rewards (predicted gap at release, final gap) fall by 1/e;
                                                   // a throw 50 short of a far target earns e^-6 of them at 8, e^-2 at 25 (docs/GRAVITY.md, "Far targets")
+        float speedBonus;                         // speed_bonus: at release, times the ball's speed over the least speed that can reach
+                                                  // the target from the release point (capped at 1, so every hit earns it whole)
         float squirtCost;                         // squirt_cost: at release, times the share of the ball's speed it had relative to
                                                   // the palm (squeezed out by the fingers rather than carried by the arm)
         float elbowBonus;                         // elbow_bonus: at release, times the elbow's share of the ball's speed (full at 0.25):
@@ -370,6 +372,7 @@ namespace Training
             energyCost = p.GetWithDefault("energy_cost", 0f);
             sequenceBonus = p.GetWithDefault("sequence_bonus", 0f);
             squirtCost = p.GetWithDefault("squirt_cost", 0f);
+            speedBonus = p.GetWithDefault("speed_bonus", 0f);
             gapScale = Mathf.Max(1f, p.GetWithDefault("gap_scale", 8f));
             elbowBonus = p.GetWithDefault("elbow_bonus", 0f);
             smoothing = Mathf.Clamp(p.GetWithDefault("action_smoothing", 0.25f), 0.01f, 1f); // per physics step: 0.25 ~ 13 ms, 0.05 ~ 80 ms
@@ -835,6 +838,14 @@ namespace Training
                         Academy.Instance.StatsRecorder.Add("Task/PredictedGap", predicted);
                         AddReward(0.5f * Mathf.Exp(-Mathf.Max(0f, predicted) / gapScale));
                     }
+                    if (speedBonus > 0f && evalTarget < 0 && lesson >= 2)
+                    {
+                        // The far throws release at half the speed of the 44-band ones (docs/GRAVITY.md, "Why the 70 band fails"),
+                        // where the closeness reward is nearly flat. Pay for speed up to the least that reaches the target.
+                        float need = LeastSpeed(releasePoint), fraction = Mathf.Clamp01(ball.velocity.magnitude / need);
+                        AddReward(speedBonus * fraction);
+                        Academy.Instance.StatsRecorder.Add("Task/SpeedFraction", fraction);
+                    }
                 }
             }
 
@@ -1027,6 +1038,14 @@ namespace Training
                 if (x.y - ballRadius < FloorY) break;
             }
             return best;
+        }
+
+        /// <summary>The least launch speed whose drag-free flight from p reaches the target's centre: v² = g (dy + sqrt(dy² + d²)).</summary>
+        float LeastSpeed(Vector3 p)
+        {
+            Vector3 to = targetPos - p;
+            float dy = to.y, d = new Vector2(to.x, to.z).magnitude;
+            return Mathf.Sqrt(Physics.gravity.magnitude * (dy + Mathf.Sqrt(dy * dy + d * d)));
         }
 
         void Succeed()
