@@ -133,10 +133,11 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 |---|---|---|---|---|---|
 | `far_wide` 3M + 2M (table above) | 50 / 63 | 35 / 58 | 8 / 59 | 0 / 60 | 93 / 240 |
 | `far_g05` (`far_wide` + 3M) | 48 / 64 | 37 / 58 | 16 / 59 | 0 / 59 | 101 / 240 |
+| `far_ctrl` (`far_wide` + 3M at real gravity) | 53 / 64 | 39 / 58 | 16 / 58 | 0 / 60 | 108 / 240 |
 
-The total, 93 to 101, is about 1.1 standard errors; the 58 band, 8 to 16 of 59, about 1.8. The 70 band is still 0 and its mean throw distance 15.2 (`far_wide` 14).
-It does not separate the curriculum from the extra 3M steps: `far_wide` was not trained 3M more at real gravity alone.
-Not tried: that control (`far_wide` + 3M at real gravity), reducing the training noise (ML-Agents has no fixed action sigma), or a wind-up reward tied to the target's distance.
+The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
+So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
+Not tried: reducing the training noise (ML-Agents has no fixed action sigma), or a wind-up reward tied to the target's distance.
 
 ## Curriculum
 
