@@ -136,6 +136,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_ctrl` (`far_wide` + 3M at real gravity) | 53 / 64 | 39 / 58 | 16 / 58 | 0 / 60 | 108 / 240 |
 | `far_noe` (`far_ctrl` + 3M, `energy_cost` 0) | 57 / 63 | 36 / 58 | 20 / 59 | 0 / 60 | 113 / 240 |
 | `far_speed` (`far_ctrl` + 3M, `speed_bonus` 0.5 for `windup_bonus`) | 57 / 63 | 42 / 60 | 26 / 59 | 0 / 58 | 125 / 240 |
+| `far_speed2` (`far_speed` + 3M, same settings) | 55 / 64 | 41 / 60 | 26 / 58 | 0 / 58 | 122 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -156,7 +157,9 @@ The fastest release in all 240 is 105 units/s (the longest throw 56.9); a 70 tar
 `far_speed` (`ml/config/far_speed.yaml`) replaces the wind-up bonus with `speed_bonus` 0.5: at release, the ball's speed over the least speed that reaches the target from the release point, v² = g (dy + √(dy² + d²)), capped at 1 so every hit earns it whole.
 It hits 125 against `far_ctrl`'s 108, about 2.4 standard errors of the difference, the first far-target change outside the noise; the 58 band goes 16 to 26 of 59, its release speed 45.2 to 61.0 and throw distance 27.4 to 37.1.
 The 70 band is untouched: 0 / 58, release speed 31.6, backswing 59, thrown 14.5, the same slow motion. In training `Task/SpeedFraction` rose only 0.32 to 0.35 over the 3M steps.
-Not tried: longer training with `speed_bonus`, or a larger one; a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
+`far_speed2` trains `far_speed` 3M steps more with the same settings: 122 against 125, no further gain; the 70 band stays 0 / 58 (release speed 30.9, thrown 13.8).
+Across `far_ctrl`, `far_noe`, `far_speed` and `far_speed2`, the fastest release in each 240-throw eval is 105-108 units/s, short of the about 115 a 70 target needs, while the wrist runs at its speed cap.
+Not tried: a larger `speed_bonus`, or a scripted full-effort throw to measure the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
 ## Curriculum
