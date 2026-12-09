@@ -1,0 +1,57 @@
+# The control for far_g05 (docs/GRAVITY.md, "Far targets"): far_wide fine-tuned for the same 3M steps with every far_g05 setting,
+# but at real gravity (gravity_scale 1) throughout, so far_g05 minus far_ctrl is what its gravity schedule (0.5 up to 1) did.
+# froude 1; gap_scale 25, windup_bonus 0.5, energy_cost 2, beta 0.001, reach 80 to 92.
+behaviors:
+  Throw:
+    trainer_type: ppo
+    hyperparameters:
+      batch_size: 4096
+      buffer_size: 65536
+      learning_rate: 0.0003
+      beta: 0.001
+      epsilon: 0.2
+      lambd: 0.95
+      num_epoch: 3
+      learning_rate_schedule: constant
+    network_settings:
+      normalize: true
+      hidden_units: 256
+      num_layers: 3
+    reward_signals:
+      extrinsic:
+        gamma: 0.99
+        strength: 1.0
+    keep_checkpoints: 200
+    checkpoint_interval: 1000000
+    max_steps: 3000000
+    time_horizon: 128
+    summary_freq: 100000
+    threaded: false
+
+environment_parameters:
+  eval_target: -1.0
+  start_held: 1.0
+  held_close: -1.0
+  ped_y: -14.5
+  reach_start: 80.0
+  reach_max: 92.0
+  gap_scale: 25.0
+  windup_bonus: 0.5
+  windup_bonus_end: 92.0
+  squirt_cost: 1.0
+  elbow_bonus: 0.5
+  energy_cost: 2.0
+  froude: 1.0
+  # World at real size: 1/27 m per arm unit. The scene is built once, at the first episode (ThrowAgent.Build).
+  world_scale: 0.037037037
+  gravity_scale: 1.0   # 9.81 m/s^2 throughout
+  pose_relative: 1.0
+  reach_threshold: 0.3
+  speed_predict: 1.0
+  lesson: 3.0
+
+engine_settings:
+  time_scale: 100
+  target_frame_rate: -1
+  capture_frame_rate: 0
+  no_graphics: true
