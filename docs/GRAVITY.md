@@ -140,6 +140,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_speed_x2` (`far_speed` + 3M, `speed_bonus` 1.0) | 55 / 64 | 42 / 60 | 26 / 58 | 0 / 58 | 123 / 240 |
 | `far_reach60` (`far_speed` + 3M, `reach_start` 60) | 53 / 65 | 41 / 60 | 28 / 58 | 0 / 57 | 122 / 240 |
 | `far_reach64` (`far_reach60` + 4M, `reach_start` 64.5) | 54 / 66 | 41 / 60 | 27 / 57 | 2 / 57 | 124 / 240 |
+| `far_reach68` (`far_reach64` + 4M, `reach_start` 68.5) | 56 / 66 | 38 / 61 | 30 / 56 | 2 / 57 | 126 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -176,6 +177,9 @@ The 70 band's release speed goes 44.5 to 58.8 and its throw distance 24.7 to 40.
 The long throw is one-sided: per 70-out target (azimuth) the mean throw distance is 14.1 (-50), 15.5 (-30), 14.4 (-10), 69.2 (+10), 75.0 (+30) and 76.5 (+50).
 At +10 to +50 the arm throws far enough and the misses are aim; at -10 to -50 it still uses the old slow throw, so the far throw it has found works only toward one side.
 [far_reach64-t22.mp4](media/far/far_reach64-t22.mp4) (stills [far_reach64-t22-sheet.jpg](media/far/far_reach64-t22-sheet.jpg)) records 16 s of throws at target 22 (+30): long throws, 0 hits in 13.
+`far_reach68` (`ml/config/far_reach68.yaml`) trains `far_reach64` 4M steps more with the ramp from 68.5; it ended at 70.0-71.5, so the 70 band was inside training throughout.
+Held out: 126 (inside the noise of 124), the 70 band 2 / 57 again (one each at +30 and +50), fastest release 112.4.
+The one-sided throw did not change: mean throw distance per 70-out target 14.1 (-50), 16.1 (-30), 13.9 (-10), 70.4 (+10), 75.2 (+30), 77.0 (+50). Training at 70 for 4M steps did not teach the -10 to -50 side the long throw.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
