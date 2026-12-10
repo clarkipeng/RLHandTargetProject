@@ -138,6 +138,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_speed` (`far_ctrl` + 3M, `speed_bonus` 0.5 for `windup_bonus`) | 57 / 63 | 42 / 60 | 26 / 59 | 0 / 58 | 125 / 240 |
 | `far_speed2` (`far_speed` + 3M, same settings) | 55 / 64 | 41 / 60 | 26 / 58 | 0 / 58 | 122 / 240 |
 | `far_speed_x2` (`far_speed` + 3M, `speed_bonus` 1.0) | 55 / 64 | 42 / 60 | 26 / 58 | 0 / 58 | 123 / 240 |
+| `far_reach60` (`far_speed` + 3M, `reach_start` 60) | 53 / 65 | 41 / 60 | 28 / 58 | 0 / 57 | 122 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -162,6 +163,12 @@ The 70 band is untouched: 0 / 58, release speed 31.6, backswing 59, thrown 14.5,
 Across `far_ctrl`, `far_noe`, `far_speed` and `far_speed2`, the fastest release in each 240-throw eval is 105-108 units/s, short of the about 115 a 70 target needs, while the wrist runs at its speed cap.
 `ml/probe.py` (docs/WINDUP.md, section 2), the open-loop search for the farthest throw, cannot answer whether 115 is reachable at real size: with `far_speed2`'s parameters it found a best carry of 32.3 (release speed 63, backswing 0, the ball drifting 14 in the hand, several generations with no valid throw), under the 56.9 the policy itself throws, and the same to the digit with `pose_relative` 0 or 1.
 `far_speed_x2` (`ml/config/far_speed_x2.yaml`) doubles `speed_bonus` to 1.0 for the same 3M steps: 123 against `far_speed2`'s 122 and `far_speed`'s 125, no gain. The 70 band's release speed rises 30.9 to 38.8 and its throw distance 13.8 to 16.4, still 0 / 58.
+`far_reach60` (`ml/config/far_reach60.yaml`) starts the distance ramp at 60 instead of 80: from 80 the ramp never moved and most training targets lay past the longest throw (57), where the reward is shaping only.
+From 60 the frontier band (56-60) is partly hit, and over the 3M steps the ramp advanced on real hits to 63.0-64.5 in the 12 training players (frontier hit rate 0.31-0.38 against the 0.3 threshold).
+Held out it hits 122 against `far_speed`'s 125, inside the noise, and the 70 band is still 0 / 57; but that band's throws changed: release speed 31.6 to 44.5, thrown 14.5 to 24.7, and 5 of its 57 throws carry 66 or more (71.0, 71.3, 76.2, 76.3, 80.9).
+The fastest release is 113.2 units/s (105-108 in every earlier run), close to the about 115 a 70 target needs, so the arm's torque caps do allow throws past 70 at real size; what is missing is aiming them.
+All five long throws went to one held-out target (index 23: 70 out, height +4, azimuth +50), the nearest passing 0.8 outside its edge (closest approach of ball to target surface); the other five 70-band targets get none.
+[far_reach60-t23.mp4](media/far/far_reach60-t23.mp4) (stills [far_reach60-t23-sheet.jpg](media/far/far_reach60-t23-sheet.jpg)) records 16 s of throws at target 23 (`tools/train/clip.sh --target 23`); that recording, whose ball placement is not the eval's, holds 1 hit in its 13 throws, the first 70-band hit seen.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
