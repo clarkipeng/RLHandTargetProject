@@ -76,7 +76,9 @@ PY
   ( sleep 90; /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -Command \
       'Get-Process Throw -ErrorAction SilentlyContinue | % { $_.PriorityClass = "BelowNormal" }' >/dev/null 2>&1 ) &
   cd ml
-  "${QUEUE[@]}" nice -n 5 uv run --project gpu python learn.py "config/$CONFIG" --base-port "$PORT" \
+  # The trainer runs on the CPU and never sees the GPU: a checkpoint whose tensors are tagged cuda (Adam's step counters keep the device
+  # they were saved from) then fails to load instead of allocating on a card other jobs hold (far_reach64 died there, CUDA out of memory).
+  "${QUEUE[@]}" nice -n 5 env CUDA_VISIBLE_DEVICES= uv run --project gpu python learn.py "config/$CONFIG" --base-port "$PORT" \
     --env ../tools/train/player --num-envs "$ENVS" --run-id "$RUN" --results-dir results --torch-device cpu "$@"
 }
 
