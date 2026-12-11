@@ -180,6 +180,7 @@ At +10 to +50 the arm throws far enough and the misses are aim; at -10 to -50 it
 `far_reach68` (`ml/config/far_reach68.yaml`) trains `far_reach64` 4M steps more with the ramp from 68.5; it ended at 70.0-71.5, so the 70 band was inside training throughout.
 Held out: 126 (inside the noise of 124), the 70 band 2 / 57 again (one each at +30 and +50), fastest release 112.4.
 The one-sided throw did not change: mean throw distance per 70-out target 14.1 (-50), 16.1 (-30), 13.9 (-10), 70.4 (+10), 75.2 (+30), 77.0 (+50). Training at 70 for 4M steps did not teach the -10 to -50 side the long throw.
+[far_reach68-t18.mp4](media/far/far_reach68-t18.mp4) (stills [far_reach68-t18-sheet.jpg](media/far/far_reach68-t18-sheet.jpg)) records 16 s of throws at target 18 (-50, 70 out): short lobs, 0 hits in 18.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
