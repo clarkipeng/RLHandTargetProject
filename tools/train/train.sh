@@ -65,10 +65,10 @@ PY
   then
     mkdir -p "ml/results/$RUN/backup" && cp "ml/results/$RUN/Throw/checkpoint.pt" "ml/results/$RUN/run_logs/training_status.json" "ml/results/$RUN/backup/"
   fi
-  # The distance ramp lives in the players: a resumed run starts them at the reach it had got to.
+  # The distance ramp lives in the players: a resumed run starts them at the reaches it had got to, one per azimuth sector (Task/Reach0..).
   THROW_EXTRA=""
   if [[ ${1:-} == --resume ]]; then
-    reach="$(cd ml && uv run python stats.py "results/$RUN" Task/Reach 2>/dev/null | awk 'NR==2{print $NF}')"
+    reach="$(cd ml && uv run python stats.py "results/$RUN" Task/Reach{0..11} 2>/dev/null | awk 'NR>1{printf "%s%s", s, $NF; s=","}')"
     [[ -n "$reach" ]] && THROW_EXTRA="-reachStart $reach" && echo "resuming at reach $reach"
   fi
   export THROW_EXTRA

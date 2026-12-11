@@ -91,6 +91,7 @@ namespace Training
         readonly float[] share = new float[ArmLimits.Groups], heldShare = new float[ArmLimits.Groups];
         float heldSpeed, releaseSpeed, backswing, windupTime, forwardSwing, targetDistance;
         bool frontierTarget;
+        int sector;                             // the target's azimuth sector of the reach ramp (ReachRamp)
         // Speed caps enforced in physics (speed_enforce, default 1): PhysX's maxJointVelocity on each capped body,
         // backed by a clamp of the joint velocities after every physics step. Measure() reads the raw velocity before
         // the clamp, so a leak through PhysX still shows in the peaks; overCap counts the clamped steps.
@@ -426,7 +427,7 @@ namespace Training
 
             frontierTarget = false;
             if (evalTarget >= 0) (targetPos, targetRadius) = TargetSampler.HeldOut(evalTarget);
-            else (targetPos, targetRadius, frontierTarget) = TargetSampler.Sample(lesson, ReachRamp.Reach);
+            else (targetPos, targetRadius, sector, frontierTarget) = TargetSampler.Sample(lesson);
             targetDistance = new Vector2(targetPos.x, targetPos.z).magnitude;   // arm units, like the reach ramp
             targetPos *= U; targetRadius *= U;
             target.transform.position = transform.position + targetPos;
@@ -804,7 +805,7 @@ namespace Training
                         // Shaping toward a wind-up, early in the ramp only: a backswing of up to 30 degrees on the arm axis that
                         // then swings forward furthest, scaled by how far it swings forward (full at 60). Anneals to zero by
                         // reach windup_bonus_end, so the final policy is judged on hits alone.
-                        float anneal = Mathf.Clamp01((windupBonusEnd - ReachRamp.Reach) / Mathf.Max(1f, windupBonusEnd - ReachRamp.Start));
+                        float anneal = Mathf.Clamp01((windupBonusEnd - ReachRamp.Reach(sector)) / Mathf.Max(1f, windupBonusEnd - ReachRamp.Start));
                         float bonus = windupBonus * anneal * Mathf.Clamp01(backswing / 30f) * Mathf.Clamp01(forwardSwing / 60f);
                         AddReward(bonus);
                         Academy.Instance.StatsRecorder.Add("Task/WindupBonus", bonus);
@@ -1066,9 +1067,10 @@ namespace Training
             stats.Add("Task/Lesson", lesson);
             if (lesson == TargetSampler.FinalLesson && evalTarget < 0)
             {
-                stats.Add("Task/Reach", ReachRamp.Reach);
+                stats.Add("Task/Reach", ReachRamp.Farthest);
+                for (int s = 0; s < ReachRamp.Sectors; s++) stats.Add("Task/Reach" + s, ReachRamp.Reach(s));
                 stats.Add("Task/TargetDistance", targetDistance);
-                if (frontierTarget) { stats.Add("Task/FrontierHit", hit ? 1f : 0f); ReachRamp.Record(hit); }
+                if (frontierTarget) { stats.Add("Task/FrontierHit", hit ? 1f : 0f); ReachRamp.Record(sector, hit); }
             }
             if (thrown)
             {
@@ -1242,23 +1244,27 @@ namespace Training
     }
 
     /// <summary>
-    /// The distance ramp of the reach lesson, per training player: the reach (the farthest target distance) starts at 26
-    /// (environment parameter reach_start) and moves out 1.5 at a time, up to reach_max, each time the last 64 frontier throws
-    /// (targets within 4 of the reach) hit at least 60%.
-    /// Half the targets sit in that frontier band, the other half anywhere from 22 out (or the start minus 4, if lower),
-    /// so near throws stay in practice.
-    /// It never moves back. A resumed run passes its last reach back in with -reachStart (tools/train/train.sh).
+    /// The distance ramp of the reach lesson, per training player and per azimuth sector: the target fan (+-60 degrees) is cut into
+    /// reach_sectors equal sectors (default 1), and each sector's reach (its farthest target distance) starts at reach_start (default 26)
+    /// and moves out 1.5 at a time, up to reach_max, each time that sector's last 64 frontier throws (targets within 4 of its reach)
+    /// hit at least reach_threshold (default 0.6).
+    /// Half the targets sit in their sector's frontier band, the other half anywhere from 22 out (or the start minus 4, if lower)
+    /// to the sector's reach, so near throws stay in practice.
+    /// Sectors exist because one shared ramp averages over directions: far_reach68's moved to 70 on the strength of the +10..+50
+    /// side while -50 had missed every target from 44 out, so that side trained only on targets it never came near.
+    /// A reach never moves back. A resumed run passes its last reaches back in with -reachStart r0,r1,... (tools/train/train.sh).
     /// </summary>
     public static class ReachRamp
     {
         public const float Step = 1.5f;
         public static float Threshold = 0.6f;   // reach_threshold
         public const int Window = 64;
-        public static float Start = 26f;
-        public static float Reach = Start;
-        static int episodes, hits;
-        static bool ready, started;
-        static float resumeAt = -1f;
+        public static float Start { get; private set; } = 26f;
+        public static int Sectors { get; private set; } = 1;
+        static float[] reach = { 26f };
+        static int[] episodes = { 0 }, hits = { 0 };
+        static bool ready, configured, started;
+        static float[] resumeAt;
 
         public static void Init()
         {
@@ -1266,32 +1272,44 @@ namespace Training
             ready = true;
             var args = System.Environment.GetCommandLineArgs();
             int i = System.Array.IndexOf(args, "-reachStart");
-            if (i >= 0 && i + 1 < args.Length && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out float r))
-                resumeAt = r;
-            Reach = Mathf.Max(Start, resumeAt);
+            if (i >= 0 && i + 1 < args.Length)
+                resumeAt = System.Array.ConvertAll(args[i + 1].Split(','), r => float.Parse(r, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        /// <summary>The reach_start parameter; it takes effect only before the ramp has recorded its first throw.</summary>
-        public static void SetStart(float start)
+        /// <summary>The reach_start and reach_sectors parameters (and the resumed reaches); they take effect only before the ramp has recorded its first throw.</summary>
+        public static void Configure(float start, int sectors)
         {
-            if (started || Mathf.Approximately(start, Start)) return;
-            Start = Mathf.Clamp(start, 10f, 200f);
-            Reach = Mathf.Max(Start, resumeAt);
+            start = Mathf.Clamp(start, 10f, 200f);
+            sectors = Mathf.Clamp(sectors, 1, 12);
+            if (started || (configured && Mathf.Approximately(start, Start) && sectors == Sectors)) return;
+            if (resumeAt != null && resumeAt.Length != sectors)
+                throw new System.ArgumentException($"-reachStart has {resumeAt.Length} reaches for {sectors} sectors");
+            configured = true; Start = start; Sectors = sectors;
+            reach = new float[sectors]; episodes = new int[sectors]; hits = new int[sectors];
+            for (int s = 0; s < sectors; s++) reach[s] = Mathf.Max(start, resumeAt == null ? start : resumeAt[s]);
         }
 
-        public static void Record(bool hit)
+        public static float Reach(int sector) => reach[sector];
+
+        public static float Farthest => Mathf.Max(reach);
+
+        /// <summary>The sector of an azimuth in degrees (TargetSampler's convention, -AzimuthSpread..AzimuthSpread).</summary>
+        public static int SectorOf(float azimuth) =>
+            Mathf.Clamp(Mathf.FloorToInt((azimuth + TargetSampler.AzimuthSpread) / (2f * TargetSampler.AzimuthSpread) * Sectors), 0, Sectors - 1);
+
+        public static void Record(int sector, bool hit)
         {
             started = true;
-            episodes++;
-            if (hit) hits++;
-            if (episodes < Window) return;
-            if (hits >= Threshold * episodes && Reach < TargetSampler.MaxDistance)
+            episodes[sector]++;
+            if (hit) hits[sector]++;
+            if (episodes[sector] < Window) return;
+            if (hits[sector] >= Threshold * episodes[sector] && reach[sector] < TargetSampler.MaxDistance)
             {
-                Reach = Mathf.Min(Reach + Step, TargetSampler.MaxDistance);
-                Debug.Log($"[train] reach {Reach:0.0} (frontier hit rate {hits / (float)episodes:0.00})");
+                reach[sector] = Mathf.Min(reach[sector] + Step, TargetSampler.MaxDistance);
+                Debug.Log($"[train] reach sector {sector} {reach[sector]:0.0} (frontier hit rate {hits[sector] / (float)episodes[sector]:0.00})");
             }
-            episodes = hits = 0;
+            episodes[sector] = hits[sector] = 0;
         }
     }
 }
