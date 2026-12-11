@@ -139,6 +139,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_speed2` (`far_speed` + 3M, same settings) | 55 / 64 | 41 / 60 | 26 / 58 | 0 / 58 | 122 / 240 |
 | `far_speed_x2` (`far_speed` + 3M, `speed_bonus` 1.0) | 55 / 64 | 42 / 60 | 26 / 58 | 0 / 58 | 123 / 240 |
 | `far_reach60` (`far_speed` + 3M, `reach_start` 60) | 53 / 65 | 41 / 60 | 28 / 58 | 0 / 57 | 122 / 240 |
+| `far_reach64` (`far_reach60` + 4M, `reach_start` 64.5) | 54 / 66 | 41 / 60 | 27 / 57 | 2 / 57 | 124 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -169,6 +170,12 @@ Held out it hits 122 against `far_speed`'s 125, inside the noise, and the 70 ban
 The fastest release is 113.2 units/s (105-108 in every earlier run), close to the about 115 a 70 target needs, so the arm's torque caps do allow throws past 70 at real size; what is missing is aiming them.
 All five long throws went to one held-out target (index 23: 70 out, height +4, azimuth +50), the nearest passing 0.8 outside its edge (closest approach of ball to target surface); the other five 70-band targets get none.
 [far_reach60-t23.mp4](media/far/far_reach60-t23.mp4) (stills [far_reach60-t23-sheet.jpg](media/far/far_reach60-t23-sheet.jpg)) records 16 s of throws at target 23 (`tools/train/clip.sh --target 23`); that recording, whose ball placement is not the eval's, holds 1 hit in its 13 throws, the first 70-band hit seen.
+`far_reach64` (`ml/config/far_reach64.yaml`) continues the ramp from far_reach60's 63.0-64.5 for 4M steps; it ended at 68.6 in six players and 70.1 in one, the first run whose training targets reached the 70 band.
+Held out it hits 124 (inside the noise of 122 and 125), and the 70 band scores for the first time, 2 / 57, both at target 23 (thrown 65.8 and 67.0, released at 116.1 and 115.7 units/s).
+The 70 band's release speed goes 44.5 to 58.8 and its throw distance 24.7 to 40.4, with 22 of its 57 throws carrying 66 or more (5 in far_reach60); the fastest release is 116.1.
+The long throw is one-sided: per 70-out target (azimuth) the mean throw distance is 14.1 (-50), 15.5 (-30), 14.4 (-10), 69.2 (+10), 75.0 (+30) and 76.5 (+50).
+At +10 to +50 the arm throws far enough and the misses are aim; at -10 to -50 it still uses the old slow throw, so the far throw it has found works only toward one side.
+[far_reach64-t22.mp4](media/far/far_reach64-t22.mp4) (stills [far_reach64-t22-sheet.jpg](media/far/far_reach64-t22-sheet.jpg)) records 16 s of throws at target 22 (+30): long throws, 0 hits in 13.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
