@@ -141,6 +141,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_reach60` (`far_speed` + 3M, `reach_start` 60) | 53 / 65 | 41 / 60 | 28 / 58 | 0 / 57 | 122 / 240 |
 | `far_reach64` (`far_reach60` + 4M, `reach_start` 64.5) | 54 / 66 | 41 / 60 | 27 / 57 | 2 / 57 | 124 / 240 |
 | `far_reach68` (`far_reach64` + 4M, `reach_start` 68.5) | 56 / 66 | 38 / 61 | 30 / 56 | 2 / 57 | 126 / 240 |
+| `far_sectors` (`far_reach68` + 4M, 4 per-sector ramps from 40) | 59 / 66 | 43 / 61 | 37 / 57 | 10 / 56 | 149 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -181,6 +182,14 @@ At +10 to +50 the arm throws far enough and the misses are aim; at -10 to -50 it
 Held out: 126 (inside the noise of 124), the 70 band 2 / 57 again (one each at +30 and +50), fastest release 112.4.
 The one-sided throw did not change: mean throw distance per 70-out target 14.1 (-50), 16.1 (-30), 13.9 (-10), 70.4 (+10), 75.2 (+30), 77.0 (+50). Training at 70 for 4M steps did not teach the -10 to -50 side the long throw.
 [far_reach68-t18.mp4](media/far/far_reach68-t18.mp4) (stills [far_reach68-t18-sheet.jpg](media/far/far_reach68-t18-sheet.jpg)) records 16 s of throws at target 18 (-50, 70 out): short lobs, 0 hits in 18.
+
+`far_sectors` (`ml/config/far_sectors.yaml`) splits the distance ramp by direction: `reach_sectors` 4 gives each 30-degree azimuth sector its own reach and its own 64-throw window, so one side's hits no longer push the other side's targets out.
+It trains `far_reach68` 4M steps more with every sector starting at 40.
+The sectors ended at 40.3 (-60..-30), 57.7 (-30..0), 71.2 (0..30) and 76.2 (30..60).
+Held out: 149 (from 126, about 3 standard errors), and the 70 band 10 / 56 (from 2), 9 of them at +50 (9 / 9).
+-10 at 58 out now hits 7 / 8 (from 2 / 8).
+The -60..-30 sector never left 40: -50 still misses from 44 out, though its throws there carry 35.9 (from 29.1).
+[far_sectors-t23.mp4](media/far/far_sectors-t23.mp4) (stills [far_sectors-t23-sheet.jpg](media/far/far_sectors-t23-sheet.jpg)) records 16 s of throws at target 23 (+50, 70 out): 16 hits in 17.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
