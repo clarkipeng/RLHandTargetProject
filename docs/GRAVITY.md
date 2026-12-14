@@ -144,6 +144,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_sectors` (`far_reach68` + 4M, 4 per-sector ramps from 40) | 59 / 66 | 43 / 61 | 37 / 57 | 10 / 56 | 149 / 240 |
 | `far_sectors30` (`far_sectors` + 4M, sector ramps from 30) | 60 / 65 | 50 / 62 | 36 / 57 | 3 / 56 | 149 / 240 |
 | `far_left` (`far_sectors` + 2M, trained only toward -60..-30) | 60 / 65 | 48 / 60 | 38 / 59 | 9 / 56 | 155 / 240 |
+| `far_left2` (`far_left` + 2M, `reach_threshold` 0.15) | 59 / 65 | 51 / 62 | 36 / 58 | 5 / 55 | 151 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -211,6 +212,8 @@ Per target, `far_sectors` / `far_left` (hits / throws, mean carry):
 | 58 | 0/11 15.2 · 0/11 15.2 | 0/10 32.8 · 0/10 30.5 | 8/9 · 9/9 | 9/9 · 9/10 | 11/11 · 10/11 | 11/11 · 11/11 |
 | 70 | 0/10 13.8 · 0/11 15.7 | 0/11 16.1 · 0/11 20.8 | 0/10 28.0 · 0/11 13.7 | 0/10 · 0/10 | 1/9 · 3/9 | 9/9 · 6/9 |
 
+`far_left2` (`ml/config/far_left2.yaml`) trains `far_left` 2M steps more with `reach_threshold` 0.15, so that sector's ramp moves on fewer hits: it went 40 to 47.4, but its frontier hit rate fell to 0.05 and the mean training throw stayed at 29.
+Held out: 151 (noise). -50 at 44 out is still 0 / 9, though its carry keeps rising slowly, 35.9 (`far_sectors`), 37.1 (`far_left`), 39.9; the 70 band falls to 5 (+50 4 / 9), the right side being untrained for 4M steps.
 Is a long throw toward -50 possible at all? `ml/probe.py` now counts only carries landing inside `azimuth_lo..azimuth_hi` (plus 5), so it can search one direction.
 With the real-size settings its best open-loop swing carries 30.8 toward -55..-45 and 29.2 toward -35..-25, but only 44.4 toward +45..+55, where the policy throws 77: the probe undershoots the arm by more than 30 and the ball still drifts 8-15 in the hand, so it neither proves nor rules out a long -50 throw.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
