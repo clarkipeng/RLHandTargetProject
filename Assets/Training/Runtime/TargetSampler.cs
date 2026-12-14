@@ -8,8 +8,8 @@ namespace Training
     /// Held-out: azimuths within 3 degrees of the band centres below never appear in training,
     /// and the evaluation set uses exactly those azimuths, at several distances and heights.
     ///
-    /// Lesson 3 ("reach") is the distance ramp (see ReachRamp): targets out to the current reach, half of them in the
-    /// frontier band just below it and half anywhere from MinDistance up, so near throws keep being practised.
+    /// Lesson 3 ("reach") is the distance ramp (see ReachRamp): targets out to their azimuth sector's current reach, half of them
+    /// in the frontier band just below it and half anywhere from MinDistance up, so near throws keep being practised.
     /// </summary>
     public static class TargetSampler
     {
@@ -24,11 +24,11 @@ namespace Training
         static readonly float[] HeldOutHeights = { -8f, -2f, -11f, 4f };
         static readonly float[] DefaultDistances = (float[])HeldOutDistances.Clone(), DefaultHeights = (float[])HeldOutHeights.Clone();
 
-        /// <summary>Environment parameters: reach_max, reach_start and reach_threshold (ReachRamp), and heldout_d0..3 / heldout_y0..3 for the held-out distances and heights.</summary>
+        /// <summary>Environment parameters: reach_max, reach_start, reach_sectors and reach_threshold (ReachRamp), and heldout_d0..3 / heldout_y0..3 for the held-out distances and heights.</summary>
         public static void Configure(Unity.MLAgents.EnvironmentParameters p)
         {
             MaxDistance = p.GetWithDefault("reach_max", 72f);
-            ReachRamp.SetStart(p.GetWithDefault("reach_start", 26f));
+            ReachRamp.Configure(p.GetWithDefault("reach_start", 26f), Mathf.RoundToInt(p.GetWithDefault("reach_sectors", 1f)));
             ReachRamp.Threshold = Mathf.Clamp01(p.GetWithDefault("reach_threshold", 0.6f));
             MinDistance = Mathf.Min(22f, ReachRamp.Start - FrontierWidth);
             for (int k = 0; k < HeldOutDistances.Length; k++)
@@ -38,22 +38,23 @@ namespace Training
             }
         }
 
-        /// <summary>Lessons 0-2 (grasp, lift, throw into a wide zone near the arm); lesson 3 samples up to <paramref name="reach"/>.</summary>
-        public static (Vector3 position, float radius, bool frontier) Sample(int lesson, float reach)
+        /// <summary>Lessons 0-2 (grasp, lift, throw into a wide zone near the arm); lesson 3 samples up to the reach of the target's sector.</summary>
+        public static (Vector3 position, float radius, int sector, bool frontier) Sample(int lesson)
         {
             lesson = Mathf.Clamp(lesson, 0, FinalLesson);
-            if (lesson < 2) return (Vector3.zero, 1f, false);
-            if (lesson == 2) return (At(0f, 22f, -15f), 12f, false); // land anywhere 10-34 out in front
+            if (lesson < 2) return (Vector3.zero, 1f, 0, false);
+            if (lesson == 2) return (At(0f, 22f, -15f), 12f, 0, false); // land anywhere 10-34 out in front
             float az;
             do az = Random.Range(-AzimuthSpread, AzimuthSpread);
             while (IsHeldOut(az));
-            reach = Mathf.Clamp(reach, MinDistance + FrontierWidth, MaxDistance);
+            int sector = ReachRamp.SectorOf(az);
+            float reach = Mathf.Clamp(ReachRamp.Reach(sector), MinDistance + FrontierWidth, MaxDistance);
             bool frontier = reach < MaxDistance && Random.value < FrontierShare;
             float d = frontier ? Random.Range(reach - FrontierWidth, reach) : Random.Range(MinDistance, reach);
             float y = Random.Range(MinY, MaxY);
             // Radius 6 at the first stage narrowing to the final 4 by reach 40.
             float r = Mathf.Lerp(6f, FinalRadius, Mathf.InverseLerp(MinDistance + FrontierWidth, 40f, reach));
-            return (At(az, d, y), r, frontier);
+            return (At(az, d, y), r, sector, frontier);
         }
 
         public static bool IsHeldOut(float azimuth)
