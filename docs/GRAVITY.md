@@ -143,6 +143,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_reach68` (`far_reach64` + 4M, `reach_start` 68.5) | 56 / 66 | 38 / 61 | 30 / 56 | 2 / 57 | 126 / 240 |
 | `far_sectors` (`far_reach68` + 4M, 4 per-sector ramps from 40) | 59 / 66 | 43 / 61 | 37 / 57 | 10 / 56 | 149 / 240 |
 | `far_sectors30` (`far_sectors` + 4M, sector ramps from 30) | 60 / 65 | 50 / 62 | 36 / 57 | 3 / 56 | 149 / 240 |
+| `far_left` (`far_sectors` + 2M, trained only toward -60..-30) | 60 / 65 | 48 / 60 | 38 / 59 | 9 / 56 | 155 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -197,6 +198,21 @@ It is a null result on that sector: it climbed from 30 to 40.2 and stopped where
 The total is unchanged (149) but moves: the 44 band gains 7 (-30 at 44 out 9 / 10, from 3 / 9), the 70 band loses 7 (+50 3 / 9, from 9 / 9), since the + sectors climbed back only to 63.8 and 64.8 in 4M steps.
 The -50 throws are not held back by a joint limit: in the clips, the shoulder of a +50 throw at 70 out sweeps to within 5 degrees of its stops (x and y to -90, z to -96), while at -50 it stays between -67 and 27 on every axis and never comes near one; the policy has not found the large shoulder swing toward that side.
 [far_sectors30-t6.mp4](media/far/far_sectors30-t6.mp4) (stills [far_sectors30-t6-sheet.jpg](media/far/far_sectors30-t6-sheet.jpg)) records 16 s of throws at target 6 (-50, 44 out): short, 0 hits in 18.
+`far_left` (`ml/config/far_left.yaml`) asks whether practice alone moves -50: it trains `far_sectors` 2M steps more on the -60..-30 fan only (`azimuth_lo` -60, `azimuth_hi` -30; the held-out targets are unchanged).
+Its sector's ramp crept from 40 to 42.7 (frontier hit rate 0.17 against the 0.3 threshold). Held out: 155 (inside the noise of 149).
+-30 at 44 out goes to 10 / 10 (3 / 10 in `far_sectors`), but -50 at 44 out is still 0 / 9 (throws carry 37.1, from 35.9).
+Past the ramp the - side's throws shrink rather than grow: -50 carries 15.2 at 58 out and 15.7 at 70, under its 37.1 at 44, the slow lob of a target distance never trained on that side.
+[far_left-t7.mp4](media/far/far_left-t7.mp4) (stills [far_left-t7-sheet.jpg](media/far/far_left-t7-sheet.jpg)) records 16 s of throws at target 7 (-30, 44 out): 14 hits in 20.
+Per target, `far_sectors` / `far_left` (hits / throws, mean carry):
+
+| Band | -50 | -30 | -10 | +10 | +30 | +50 |
+|---|---|---|---|---|---|---|
+| 44 | 0/9 35.9 · 0/9 37.1 | 3/10 43.4 · 10/10 41.4 | 10/11 · 11/11 | 11/12 · 11/11 | 9/11 · 10/11 | 10/11 · 8/11 |
+| 58 | 0/11 15.2 · 0/11 15.2 | 0/10 32.8 · 0/10 30.5 | 8/9 · 9/9 | 9/9 · 9/10 | 11/11 · 10/11 | 11/11 · 11/11 |
+| 70 | 0/10 13.8 · 0/11 15.7 | 0/11 16.1 · 0/11 20.8 | 0/10 28.0 · 0/11 13.7 | 0/10 · 0/10 | 1/9 · 3/9 | 9/9 · 6/9 |
+
+Is a long throw toward -50 possible at all? `ml/probe.py` now counts only carries landing inside `azimuth_lo..azimuth_hi` (plus 5), so it can search one direction.
+With the real-size settings its best open-loop swing carries 30.8 toward -55..-45 and 29.2 toward -35..-25, but only 44.4 toward +45..+55, where the policy throws 77: the probe undershoots the arm by more than 30 and the ball still drifts 8-15 in the hand, so it neither proves nor rules out a long -50 throw.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
