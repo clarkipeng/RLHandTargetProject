@@ -151,11 +151,13 @@ namespace Training
         float elbowBonus;                         // elbow_bonus: at release, times the elbow's share of the ball's speed (full at 0.25):
                                                   // a human throw extends the elbow into the release; this policy bends it
         float heldClose = -1f;                    // held_close: finger and thumb targets while the hand closes (-1: their lower limit)
-        // Probe (probe = 1): the ball starts fixed in the hand (no grasp), the hand ignores it, nothing is released;
-        // every step records how far a release at that instant would carry (drag-free flight). The actions come from
-        // ml/probe.py, which searches open-loop swings with and without a backswing.
+        // Probe (probe = 1, with start_held = 1): the same environment the policy plays (the ball held in the closed hand, the
+        // policy's action mapping), driven by open-loop actions from ml/probe.py, which searches swings. Nothing is scored but
+        // the ball: every step records how far a release of the ball, with the position and velocity it has now, would
+        // carry (drag-free flight), and the episode reports the best. The ball is the real one (its mass, the grip's slip).
         bool probe;
-        ArticulationBody probePalm; int probeGlitches; float probePalmMass, probeDrift; Vector3 probePalmCom, probeOffset, probePalmInertia, probeShoulder;
+        int probeGlitches; float probeDrift;
+        Vector3 probeRoot;
         float probeBest, probeBestHigh, probeBestSpeed, probeSeconds;
         int probeBestStep, probeHistoryAtBest;
         readonly Vector3[] probeTrail = new Vector3[5];
@@ -381,16 +383,14 @@ namespace Training
             windupBonusEnd = p.GetWithDefault("windup_bonus_end", 60f);
             probe = p.GetWithDefault("probe", 0f) > 0.5f;
             probeSeconds = p.GetWithDefault("probe_seconds", 2.5f);
+            if (probe && !startHeld) throw new System.InvalidOperationException("probe 1 needs start_held 1: the probe swings the held ball");
             TargetSampler.Configure(p);
             pedTop = W(1f) * new Vector3(p.GetWithDefault("ped_x", PedestalTop.x), p.GetWithDefault("ped_y", PedestalTop.y), p.GetWithDefault("ped_z", PedestalTop.z));
             float pedH = D(pedTop.y) - FloorY;
             pedObject.transform.localPosition = W(1f) * new Vector3(D(pedTop.x), FloorY + pedH / 2, D(pedTop.z));
             pedObject.transform.localScale = W(1f) * new Vector3(2 * PedestalHalf, pedH, 2 * PedestalHalf);
             for (int i = 0; i < drives.Count; i++) startPose[i] = Mathf.Clamp(p.GetWithDefault("pose_" + i, i < DefaultPose.Length ? DefaultPose[i] : 0f), -1f, 1f);
-            if (probePalm) { probePalm.mass = probePalmMass; probePalm.inertiaTensor = probePalmInertia; probePalm = null; }
             ball.isKinematic = false;
-            foreach (var c in handColliders) Physics.IgnoreCollision(c, ball.GetComponent<Collider>(), probe);
-            Physics.IgnoreCollision(pedestal, ball.GetComponent<Collider>(), probe);
 
             // Arm: start pose (rest = straight out, unless pose_<i> says otherwise), a little noise in the drive targets.
             arm.boneToTransform[0].GetComponent<ArticulationBody>().TeleportRoot(transform.position, Quaternion.identity);
@@ -587,17 +587,17 @@ namespace Training
                 float v = Mathf.Clamp(a[i], -1f, 1f);
                 // A drive with a start pose of its own (pose_<i>, e.g. the shoulder 45 degrees forward) takes actions relative to it:
                 // 0 holds the start pose and +-1 still reach the limits. Otherwise a fresh policy (actions near 0) would swing
-                // the arm straight out at once, away from the ball. The probe sends absolute targets.
+                // the arm straight out at once, away from the ball.
                 float s = startPose[i];
                 // The fingers' origin is the closed grip in every start, held or on the pedestal: a fresh policy (actions near 0) keeps hold
                 // of a held ball, +1 still opens the hand fully (windup12's first 1M steps: 0 meant half open, and 77% of balls dropped),
                 // and one action means one thing, so a policy trained on held starts means the same on a pedestal start (docs/STAND.md).
-                if (!probe && driveGroup[i] == ArmLimits.Groups - 1) s = heldClose;
-                if (poseRelative && !probe && s != 0f) v = v >= 0f ? s + v * (1f - s) : s + v * (1f + s);
+                if (driveGroup[i] == ArmLimits.Groups - 1) s = heldClose;
+                if (poseRelative && s != 0f) v = v >= 0f ? s + v * (1f - s) : s + v * (1f + s);
                 // Held start: while the hand closes on the pinned ball the whole arm keeps its start pose. An arm that moved
                 // then dragged the fingers against a ball that cannot move (wrist and finger spikes of 3000-13000 deg/s, and a
                 // third of the balls dropped, in windup11's first evaluation).
-                if (startHeld && !probe && steps <= HoldSetupSteps) v = driveGroup[i] == ArmLimits.Groups - 1 && steps > HoldSettleSteps ? heldClose : restAction[i];
+                if (startHeld && steps <= HoldSetupSteps) v = driveGroup[i] == ArmLimits.Groups - 1 && steps > HoldSettleSteps ? heldClose : restAction[i];
                 jerk += (v - action[i]) * (v - action[i]);
                 action[i] = v;
             }
@@ -730,7 +730,7 @@ namespace Training
             Trace();
             if (enforceSpeed) ClampJointSpeeds();
             for (int i = 0; i < smoothed.Length; i++) smoothed[i] += (action[i] - smoothed[i]) * smoothing;
-            if (startHeld && !probe) HoldSetup();
+            if (startHeld) HoldSetup();
             ApplyDrives();
             if (targetMotion > 0f) MoveTarget();
             if (probe) ProbeStep(); else Evaluate();
@@ -757,7 +757,7 @@ namespace Training
             liftSteps = lifted ? liftSteps + 1 : Mathf.Max(0, liftSteps - 3);
             if (liftSteps >= 24) everLifted = true;   // 0.1 s off the pedestal, held
             // Held start: the ball starts lifted; letting go at any time after the setup is a throw, however bad.
-            if (startHeld && !probe && steps > HoldSetupSteps) everLifted = everGrasped = true;
+            if (startHeld && steps > HoldSetupSteps) everLifted = everGrasped = true;
 
             {
                 float w = 0f; int n3 = 0;
@@ -1097,36 +1097,21 @@ namespace Training
             if (interrupted) EpisodeInterrupted(); else EndEpisode();
         }
 
-        /// <summary>Probe mode, every physics step: fix the ball in the hand, then track the farthest carry of a release now.</summary>
+        /// <summary>Probe mode, every physics step: track the farthest carry of a release of the ball as it is now.</summary>
         void ProbeStep()
         {
-            if (steps == 2)
+            if (steps == 1) { probeRoot = arm.boneToTransform[0].position; probeDrift = 0f; probeGlitches = 0; }
+            if (steps > 1) probeDrift = Mathf.Max(probeDrift, (arm.boneToTransform[0].position - probeRoot).magnitude);   // the arm's root: it must not move
+            if (steps == HoldSetupSteps + 2 && arenaIndex == 0)
+                Debug.Log(System.FormattableString.Invariant($"[pose] grip {Local(Grip).x:0.00} {Local(Grip).y:0.00} {Local(Grip).z:0.00} palm {Local(palm.position).x:0.00} {Local(palm.position).y:0.00} {Local(palm.position).z:0.00}"));
+            if (steps > HoldSetupSteps + 2)
             {
-                // The ball rides as a load on the palm (its mass added there, the inertia scaled with it; moving the centre of mass made it unstable),
-                // and the carry follows the grip point. A FixedJoint from the ball to the articulation was unstable (100+ m/s).
-                var pb = palm.GetComponent<ArticulationBody>();
-                probePalm = pb; probePalmMass = pb.mass; probePalmCom = pb.centerOfMass;
-                probeOffset = palm.InverseTransformPoint(Grip);
-                pb.mass = probePalmMass + ball.mass;
-                probePalmInertia = pb.inertiaTensor; pb.inertiaTensor = probePalmInertia * (pb.mass / probePalmMass);
-                probeShoulder = arm.boneToTransform[1].position; probeDrift = 0f; probeGlitches = 0;
-                ball.isKinematic = true; ball.position = transform.position + Vector3.down * W(40f);
-                everLifted = true; everGrasped = true;
-                if (arenaIndex == 0)
-                    Debug.Log(System.FormattableString.Invariant($"[pose] grip {Local(Grip).x:0.00} {Local(Grip).y:0.00} {Local(Grip).z:0.00} palm {Local(palm.position).x:0.00} {Local(palm.position).y:0.00} {Local(palm.position).z:0.00}"));
-                return;
-            }
-            if (steps > 3)
-            {
-                // Velocity as the ball's displacement over the last 4 steps (1/60 s), so a one-step solver spike can't count.
-                Vector3 grip = palm.TransformPoint(probeOffset), pos = Local(grip);
-                probeDrift = Mathf.Max(probeDrift, (arm.boneToTransform[1].position - probeShoulder).magnitude);
-                probeTrail[steps % 5] = grip;
-                if (steps < 9) return;
-                Vector3 moved = (grip - probeTrail[(steps - 4) % 5]) / (4f * Time.fixedDeltaTime);
-                // The carry uses the palm body's own velocity at the grip point; a step where it disagrees with the grip's
-                // actual displacement over the last 1/60 s (a spherical joint flipping at its limit teleports the hand) is skipped.
-                Vector3 vel = probePalm.GetPointVelocity(grip);
+                // Velocity as the ball's displacement over the last 4 steps (1/60 s) must agree with its rigid-body velocity,
+                // so a one-step solver spike (a contact kick, a flipped joint) can't count.
+                Vector3 at = ball.position, pos = Local(at);
+                probeTrail[steps % 5] = at;
+                if (steps < HoldSetupSteps + 8) return;
+                Vector3 moved = (at - probeTrail[(steps - 4) % 5]) / (4f * Time.fixedDeltaTime), vel = ball.velocity;
                 bool glitch = (moved - vel).magnitude > 0.25f * Mathf.Max(vel.magnitude, W(4f));
                 if (glitch) probeGlitches++;
                 float low = glitch ? -1f : Carry(pos, vel, W(TargetSampler.MinY)), high = glitch ? -1f : Carry(pos, vel, W(4f));
@@ -1134,8 +1119,8 @@ namespace Training
                 {
                     var jp = new System.Text.StringBuilder();
                     for (int i = 0; i < 6; i++) jp.Append(System.FormattableString.Invariant($" {JointValue(drives[i].body.jointPosition, drives[i].body, drives[i].axis) * Mathf.Rad2Deg:0}"));
-                    Vector3 root = Local(arm.boneToTransform[0].position), sh = Local(arm.boneToTransform[1].position);
-                    Debug.Log(System.FormattableString.Invariant($"[ptrace] {steps} grip {pos.x:0.0} {pos.y:0.0} {pos.z:0.0} v {vel.magnitude:0.0} moved {moved.magnitude:0.0} carry {low:0} root {root.x:0.0} {root.y:0.0} {root.z:0.0} upper {sh.x:0.0} {sh.y:0.0} {sh.z:0.0} joints") + jp);
+                    Vector3 root = Local(arm.boneToTransform[0].position);
+                    Debug.Log(System.FormattableString.Invariant($"[ptrace] {steps} ball {pos.x:0.0} {pos.y:0.0} {pos.z:0.0} v {D(vel.magnitude):0.0} moved {D(moved.magnitude):0.0} carry {low:0} root {root.x:0.0} {root.y:0.0} {root.z:0.0} joints") + jp);
                 }
                 if (low > probeBest)
                 {

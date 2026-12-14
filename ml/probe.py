@@ -1,19 +1,22 @@
-"""How far can the capped arm throw, with and without a wind-up?
+"""How far can the capped arm throw the held ball, with and without a wind-up?
 
-Runs the player in probe mode (probe=1): the ball starts fixed to the hand, nothing is released, and every physics step
-records how far the ball would carry (drag-free) if it were let go at that instant; the episode reports the best.
-This script searches open-loop swings for the shoulder, elbow and wrist (the fingers keep the start pose) with the
-cross-entropy method. A swing is two targets, A1 held for T seconds and then A2. Two searches:
+Runs the player in probe mode (probe=1, start_held=1): the same environment and action mapping as the policy (the ball in the
+closed hand, actions relative to the start pose), driven by open-loop actions from here. Nothing is scored but the ball: every
+physics step records how far the ball would carry (drag-free) if it were let go as it moves now, and the episode reports the
+best (landings only inside azimuth_lo..azimuth_hi plus 5). Raw actions: 0 holds the start pose for the shoulder and the fingers
+(closed on the ball); the elbow and wrist are absolute (elbow +1 straight, wrist 0 level); all in [-1, 1].
+This script searches open-loop swings for the shoulder (3 axes), elbow and wrist with the cross-entropy method.
+A swing is either
 
-  direct:  the measured backswing (the hand's turn away from the throw before it) must stay under --direct-backswing
-           degrees, so the swing goes straight at the target from the start pose;
-  windup:  unconstrained, so it may first swing back.
+  two:    two targets, A1 held for T seconds and then A2;
+  knots:  --knots targets every --knot-dt seconds, linearly interpolated (a free wind-up and throw), optionally seeded from a
+          policy's own action sequence (--seed-rollout file.npz --seed-target t, made by rollout.py).
 
-If the farthest direct carry already covers every target, there is no reason for a policy to wind up.
+and two searches: direct (the measured backswing, the hand's turn away from the throw before it, stays under
+--direct-backswing degrees) and windup (unconstrained). --rollout replays recorded policy episodes open loop for calibration.
 
-  uv run python probe.py --tag rest                       # PR #8 start pose
-  uv run python probe.py --pose 1=-0.6,3=0.2 --tag low    # pose_<i> in action units
-  uv run python probe.py --pose-only --pose 1=-0.6        # log where the hand and pedestal would be, then exit
+  uv run python probe.py --set azimuth_lo=45 --set azimuth_hi=55 --param knots --mode windup --tag right50
+  uv run python probe.py --rollout rollouts.npz --only 23          # replay one recorded episode, with --set trace_steps=N
 """
 import argparse, json, os, re, time
 from pathlib import Path
@@ -29,7 +32,7 @@ SHIM = HERE.parent / "tools" / "train" / "player"
 GROUPS = ["shoulder", "elbow", "wrist", "fingers"]
 SWING = 6           # drives 0-5: shoulder x/y/z, elbow, wrist x/y
 DT = 1 / 30         # one decision
-CAPS = {"shoulder": 540, "elbow": 540, "wrist": 300}   # deg/s, ArmLimits.Speed
+HOLD = 0.2          # ThrowAgent.HoldSetupSteps / 240 Hz: the start pose is held while the hand closes, so a swing starts here
 LINE = re.compile(r"\[probe\] arena (\d+) carry (\S+) high (\S+) speed (\S+) at (\S+) backswing (\S+) windup (\S+) fwd (\S+) "
                   r"share (\S+) speed (\S+) over (\S+) act (\S+)(?: drift (\S+))?(?: glitch (\S+))?")
 POSE = re.compile(r"\[pose\] grip (\S+) (\S+) (\S+) palm (\S+) (\S+) (\S+)")
@@ -59,9 +62,16 @@ class Player:
         self.env = UnityEnvironment(str(SHIM), base_port=a.port, side_channels=[self.params, engine], no_graphics=True,
                                     additional_args=["-logFile", str(self.log)], timeout_wait=120)
         engine.set_configuration_parameters(time_scale=50.0, target_frame_rate=-1, capture_frame_rate=0)
-        for k, v in {"probe": 1, "probe_seconds": a.seconds, "arm_limits": 1, "eval_target": -2, "lesson": 5,
+        for k, v in {"probe": 1, "probe_seconds": a.seconds, "arm_limits": 1, "eval_target": -2, "lesson": 5, "start_held": 1, "held_close": -1,
                      **extra}.items():
             self.params.set_float_parameter(k, float(v))
+        # ThrowAgent.OnActionReceived maps a raw action to the drive target the agent logs: relative to the start pose (pose_<i>,
+        # default DefaultPose) when pose_relative is on. Rows are matched to plans by that mapped final action.
+        self.origin = np.zeros(SWING)
+        self.origin[0] = -0.5
+        for k, v in extra.items():
+            if re.fullmatch(r"pose_\d+", k) and int(k[5:]) < SWING: self.origin[int(k[5:])] = v
+        if extra.get("pose_relative", 0) < 0.5: self.origin[:] = 0
         self.env.reset()
         self.name = list(self.env.behavior_specs)[0]
         self.read = 0
@@ -70,8 +80,13 @@ class Player:
         t = self.log.read_text(errors="ignore") if self.log.exists() else ""
         return t
 
+    def mapped(self, raw):
+        a, s = np.clip(raw[:SWING], -1, 1), self.origin
+        return np.where(s == 0, a, np.where(a >= 0, s + a * (1 - s), s + a * (1 + s)))
+
     def run(self, plans, rest):
-        """plans: list of (A1, T, A2). Returns one result row per plan (matched by the final action the agent logs)."""
+        """plans: list of [n, 15] absolute action sequences, one row per decision (the last row holds on). Returns one result
+        row per plan, matched by the plan's final swing action (the log can lag the episode end a little)."""
         todo = list(range(len(plans)))
         current, finished = {}, 0
         phase = getattr(self, "phase", {})          # decisions since each agent's episode began
@@ -86,20 +101,19 @@ class Player:
                     ph = phase.get(aid, 0)
                     if aid not in current and ph == 0 and todo: current[aid] = todo.pop(0)
                     if aid in current:
-                        a1, T, a2 = plans[current[aid]]
-                        acts[j, :SWING] = a1 if ph * DT < T else a2
+                        p = plans[current[aid]]
+                        acts[j] = p[min(ph, len(p) - 1)]
                     phase[aid] = ph + 1
                 self.env.set_actions(self.name, ActionTuple(continuous=acts))
             self.env.step()
         self.phase = phase
-        # Match the logged rows to plans by the final swing targets (the log can lag the episode end a little).
         out = [None] * len(plans)
         for _ in range(20):
             rows = parse(self.text())[self.read:]
             used = set()
-            for k, (a1, T, a2) in enumerate(plans):
+            for k, p in enumerate(plans):
                 for n, r in enumerate(rows):
-                    if n not in used and np.allclose(r["act"][:SWING], a2, atol=2e-4):
+                    if n not in used and np.allclose(r["act"][:SWING], self.mapped(p[-1]), atol=2e-4):
                         out[k] = r; used.add(n); break
             if all(o is not None for o in out): break
             time.sleep(0.25)
@@ -111,27 +125,57 @@ class Player:
         except Exception: pass
 
 
-def cem(player, rest, direct, a, rng):
-    dim = 2 * SWING + 1
-    mu = np.concatenate([rest[:SWING], [0.3], rest[:SWING]]).astype(float)
-    sd = np.concatenate([np.full(SWING, 0.6), [0.25], np.full(SWING, 0.6)])
+def two_plan(a, rest, x):
+    """A1 for T seconds, then A2 (the fingers keep the rest pose)."""
+    p = np.tile(rest, (int(a.seconds / DT) + 4, 1)).astype(np.float32)
+    for k in range(len(p)): p[k, :SWING] = x[:SWING] if k * DT < x[SWING] else x[SWING + 1:]
+    return p
+
+
+def knot_plan(a, rest, x):
+    """--knots targets (SWING values each) every --knot-dt seconds from the end of the hold, interpolated linearly, the last one held."""
+    K = a.knots
+    P = x.reshape(K, SWING)
+    t = np.arange(int(a.seconds / DT) + 4) * DT
+    p = np.tile(rest, (len(t), 1)).astype(np.float32)
+    for j in range(SWING): p[:, j] = np.interp(t, HOLD + np.arange(K) * a.knot_dt, P[:, j])
+    return p
+
+
+def start(a, rest, seed):
+    """(plan builder, clip, mean, sd) of the search."""
+    if a.param == "two":
+        mu = np.concatenate([rest[:SWING], [0.3], rest[:SWING]]).astype(float)
+        sd = np.concatenate([np.full(SWING, 0.6), [0.25], np.full(SWING, 0.6)])
+        return two_plan, mu, sd
+    mu = np.tile(rest[:SWING], a.knots).astype(float)
+    if seed is not None:       # the policy's own raw actions at the knot times
+        t = (HOLD + np.arange(a.knots) * a.knot_dt) / DT
+        mu = np.stack([np.interp(t, np.arange(len(seed)), seed[:, j]) for j in range(SWING)], 1).reshape(-1)
+    return knot_plan, mu, np.full(len(mu), a.sd)
+
+
+def cem(player, rest, direct, a, rng, seed=None):
+    build, mu, sd = start(a, rest, seed)
+    dim = len(mu)
     best = (-1e9, None, None)
     history = []
     for g in range(a.gens):
         X = mu + sd * rng.standard_normal((a.pop, dim))
         if g == 0 and direct:
             X[0] = mu  # the start pose held: carry from simply holding still
-        X[:, :SWING] = np.clip(X[:, :SWING], -1, 1); X[:, SWING + 1:] = np.clip(X[:, SWING + 1:], -1, 1)
-        X[:, SWING] = np.clip(X[:, SWING], 0.0, 1.2)
+        if a.param == "two":
+            X[:, :SWING] = np.clip(X[:, :SWING], -1, 1); X[:, SWING + 1:] = np.clip(X[:, SWING + 1:], -1, 1)
+            X[:, SWING] = np.clip(X[:, SWING], 0.0, 1.2)
+        else:
+            X = np.clip(X, -1, 1)
         X = np.round(X, 4)
-        plans = [(x[:SWING], float(x[SWING]), x[SWING + 1:]) for x in X]
+        plans = [build(a, rest, x) for x in X]
         rows = player.run(plans, rest)
         fit = []
         for x, r in zip(X, rows):
             if r is None: fit.append(-1e9); continue
             f = r["carry"]
-            # A swing whose arm joints ran well past their caps blew up the physics (see the README of this probe): no score.
-            if any(r["peak"][g] > 1.2 * c * a.tempo for g, c in CAPS.items()): f = -1.0
             if direct: f -= 10 * max(0.0, r["backswing"] - a.direct_backswing)
             fit.append(f)
             if f > best[0]: best = (f, x.tolist(), r)
@@ -151,16 +195,23 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pose", default="", help="i=v,... start pose in action units (pose_<i>)")
     ap.add_argument("--set", action="append", default=[], metavar="K=V", help="any other environment parameter")
-    ap.add_argument("--arenas", type=int, default=8)
+    ap.add_argument("--arenas", type=int, default=16)
     ap.add_argument("--port", type=int, default=6300)
-    ap.add_argument("--seconds", type=float, default=2.5)
+    ap.add_argument("--seconds", type=float, default=2.0, help="episode length, hold included")
     ap.add_argument("--gens", type=int, default=20)
-    ap.add_argument("--pop", type=int, default=48)
-    ap.add_argument("--elite", type=int, default=8)
+    ap.add_argument("--pop", type=int, default=128)
+    ap.add_argument("--elite", type=int, default=16)
     ap.add_argument("--direct-backswing", type=float, default=5.0)
-    ap.add_argument("--mode", choices=["both", "direct", "windup"], default="both")
+    ap.add_argument("--mode", choices=["both", "direct", "windup"], default="windup")
     ap.add_argument("--pose-only", action="store_true")
-    ap.add_argument("--replay", help="JSON file with one plan [A1(6), T, A2(6)]: run it once with a per-step [ptrace] and print it")
+    ap.add_argument("--rollout", help="npz from rollout.py: replay each recorded policy episode open loop and print its probe carry and speed next to its own")
+    ap.add_argument("--only", type=int, help="with --rollout: replay just this episode, with --set trace_steps=N for a per-step [ptrace]")
+    ap.add_argument("--param", choices=["two", "knots"], default="knots")
+    ap.add_argument("--knots", type=int, default=12)
+    ap.add_argument("--knot-dt", type=float, default=0.1)
+    ap.add_argument("--sd", type=float, default=0.5, help="knots: initial spread of every knot")
+    ap.add_argument("--seed-rollout", help="npz from rollout.py: start the knots search from one recorded episode (with --seed-target)")
+    ap.add_argument("--seed-target", type=int, help="the held-out target index of the episode to seed from")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--tag", default="")
     ap.add_argument("--out", default=str(HERE / "results" / "windup2" / "probe.jsonl"))
@@ -172,9 +223,7 @@ def main():
         i, v = kv.split("="); pose[int(i)] = float(v); extra[f"pose_{int(i)}"] = float(v)
     for kv in a.set:
         k, v = kv.split("="); extra[k] = float(v)
-    a.tempo = extra.get("gravity_scale", 1.0) ** 0.5 if extra.get("froude", 0) > 0.5 else 1.0   # froude 1 raises the caps
-    # Start pose in action units, as the agent computes it (the elbow and fingers rest at their upper limit, +1).
-    rest = np.array([-0.5, 0, 0, 1, 0, 0] + [1] * 9, dtype=np.float32)   # ThrowAgent.DefaultPose: shoulder 45 degrees forward
+    rest = np.array([0, 0, 0, 1, 0, 0] + [0] * 9, dtype=np.float32)   # raw actions that hold the start pose (elbow straight)
     for i, v in pose.items(): rest[i] = v
 
     player = Player(a, extra)
@@ -182,27 +231,33 @@ def main():
     rng = np.random.default_rng(a.seed)
     t0 = time.time()
     try:
-        if a.replay:
-            x = json.load(open(a.replay))
-            r = player.run([(np.array(x[:SWING]), float(x[SWING]), np.array(x[SWING + 1:]))], rest)[0]
-            print("\n".join(l for l in player.text().splitlines() if l.startswith("[ptrace]")))
-            print(r)
+        if a.rollout:
+            z = np.load(a.rollout, allow_pickle=True)
+            eps = [k for k in z.files if k.startswith("raw")]
+            if a.only is not None: eps = [eps[a.only]]
+            plans = [z[k].astype(np.float32) for k in eps]
+            res = player.run(plans, rest)
+            if a.only is not None:
+                print("\n".join(l for l in player.text().splitlines() if l.startswith("[ptrace]")))
+            for k, r, row in zip(eps, res, z["rows"][[int(k[3:]) for k in eps]]):
+                print(f"{k}: policy dist {row['dist']:.0f} thrown {row['thrown']:.1f} vrel {row['vrel']:.1f} | probe " +
+                      (f"carry {r['carry']:.1f} speed {r['speed']:.1f} at {r['at']:.2f} drift {r['drift']} glitch {r['glitch']}" if r else "no result"))
             return 0
-        hold = player.run([(rest[:SWING], 0.0, rest[:SWING])], rest)[0]
+        hold = player.run([two_plan(a, rest, np.concatenate([rest[:SWING], [0.0], rest[:SWING]]))], rest)[0]
         m = POSE.search(player.text())
         where = {"grip": [float(x) for x in m.groups()[:3]], "palm": [float(x) for x in m.groups()[3:]]} if m else None
         print(f"start pose {pose or 'rest'}: {where}; holding still carries {hold and hold['carry']:.1f}")
         row = {"tag": a.tag, "pose": pose, "set": a.set, "where": where, "seconds": a.seconds,
                "hold_carry": hold and hold["carry"], "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
-        if a.replay:
-            x = json.load(open(a.replay))
-            r = player.run([(np.array(x[:SWING]), float(x[SWING]), np.array(x[SWING + 1:]))], rest)[0]
-            print("\n".join(l for l in player.text().splitlines() if l.startswith("[ptrace]")))
-            print(r)
-            return 0
+        seed = None
+        if a.seed_rollout:
+            z = np.load(a.seed_rollout, allow_pickle=True)
+            idx = [i for i, r in enumerate(z["rows"]) if r["target"] == a.seed_target][0]
+            seed = z[f"raw{idx}"][:, :SWING]
+            print(f"seeded from episode {idx} (target {a.seed_target}): thrown {z['rows'][idx]['thrown']:.1f} vrel {z['rows'][idx]['vrel']:.1f}")
         if not a.pose_only:
             for mode in (["direct", "windup"] if a.mode == "both" else [a.mode]):
-                (f, x, r), hist = cem(player, rest, mode == "direct", a, rng)
+                (f, x, r), hist = cem(player, rest, mode == "direct", a, rng, seed)
                 row[mode] = {"fitness": f, "plan": x, "result": r, "history": hist}
     finally:
         player.close()
