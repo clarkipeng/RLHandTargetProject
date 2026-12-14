@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs inside the machine queue (`~/.agentworld/bin/heavy --vram`): starts the training command,
-# and at each new checkpoint of run <run_id> asks `heavy should-yield`. When a waiting job needs the room it sends the
-# trainer SIGINT (mlagents-learn saves and exits) and exits 75, so train.sh queues again and resumes.
+# and every GATED_POLL asks `heavy should-yield`. When a waiting job needs the room it sends the trainer SIGINT
+# (mlagents-learn saves a checkpoint at the current step and exits) and exits 75, so train.sh queues again and resumes.
+# It asks at every poll, not only at a new checkpoint: with checkpoint_interval 1M a waiting job sat 10 minutes.
 # The trainer starts with SIGINT at its default (a background job of a script, and anything this script inherits ignored,
 # would leave it ignored, and Python then never installs its handler) in its own process group (set -m).
 # SIGINT goes to the child alone (nice execs uv, and uv forwards it to the trainer), exactly once: sent to the group as well,
@@ -15,7 +16,7 @@ RUN="$1"; MAX="$2"; shift 2
 steps() { ls -t "results/$RUN"/*/*-[0-9]*.onnx 2>/dev/null | head -1; }   # the newest checkpoint (training_status.json is written only at exit)
 set -m; python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' "$@" & child=$!; set +m
 trap 'kill -INT $child 2>/dev/null' INT TERM HUP
-seen="$(steps)"; yielded=0
+yielded=0
 while kill -0 "$child" 2>/dev/null; do
   sleep "${GATED_POLL:-30}" & wait $!   # a trap runs at once, not after the sleep
   if [[ $yielded == 0 ]] && kill -0 "$child" 2>/dev/null && "$(dirname "$0")/../win/in_game.sh"; then
@@ -23,11 +24,8 @@ while kill -0 "$child" 2>/dev/null; do
   fi
   now="$(steps)"
   step="${now##*-}"; step="${step%.onnx}"
-  if [[ $yielded == 0 && "$now" != "$seen" ]] && (( ${step:-0} < MAX )); then
-    seen="$now"
-    if "$HOME/.agentworld/bin/heavy" should-yield; then
-      echo "== checkpoint $now: yielding its place in the queue"; yielded=1; kill -INT "$child"
-    fi
+  if [[ $yielded == 0 ]] && (( ${step:-0} < MAX )) && kill -0 "$child" 2>/dev/null && "$HOME/.agentworld/bin/heavy" should-yield; then
+    echo "== yielding its place in the queue (newest checkpoint ${now:-none})"; yielded=1; kill -INT "$child"
   fi
 done
 wait "$child"; rc=$?
