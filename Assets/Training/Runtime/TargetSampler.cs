@@ -18,19 +18,22 @@ namespace Training
         public static float MinDistance = 22f;     // 22, or reach_start - FrontierWidth when the ramp starts nearer
         public static float MaxDistance = 72f;      // environment parameter reach_max: the far end of the distance ramp
         public const float AzimuthSpread = 60f, MinY = -12f, MaxY = 6f, FinalRadius = 4f;
+        public static float AzimuthLo = -AzimuthSpread, AzimuthHi = AzimuthSpread;   // azimuth_lo / azimuth_hi: the training fan, within +-AzimuthSpread
         static readonly float[] HeldOutAzimuths = { -50f, -30f, -10f, 10f, 30f, 50f };
         const float HeldOutHalfWidth = 3f;
         public static readonly float[] HeldOutDistances = { 30f, 44f, 58f, 70f };   // PR #8: 25, 33, 42, 52
         static readonly float[] HeldOutHeights = { -8f, -2f, -11f, 4f };
         static readonly float[] DefaultDistances = (float[])HeldOutDistances.Clone(), DefaultHeights = (float[])HeldOutHeights.Clone();
 
-        /// <summary>Environment parameters: reach_max, reach_start, reach_sectors and reach_threshold (ReachRamp), and heldout_d0..3 / heldout_y0..3 for the held-out distances and heights.</summary>
+        /// <summary>Environment parameters: azimuth_lo and azimuth_hi (the training fan), reach_max, reach_start, reach_sectors and reach_threshold (ReachRamp), and heldout_d0..3 / heldout_y0..3 for the held-out distances and heights.</summary>
         public static void Configure(Unity.MLAgents.EnvironmentParameters p)
         {
             MaxDistance = p.GetWithDefault("reach_max", 72f);
             ReachRamp.Configure(p.GetWithDefault("reach_start", 26f), Mathf.RoundToInt(p.GetWithDefault("reach_sectors", 1f)));
             ReachRamp.Threshold = Mathf.Clamp01(p.GetWithDefault("reach_threshold", 0.6f));
             MinDistance = Mathf.Min(22f, ReachRamp.Start - FrontierWidth);
+            AzimuthLo = Mathf.Clamp(p.GetWithDefault("azimuth_lo", -AzimuthSpread), -AzimuthSpread, AzimuthSpread);
+            AzimuthHi = Mathf.Clamp(p.GetWithDefault("azimuth_hi", AzimuthSpread), AzimuthLo + 2f * HeldOutHalfWidth, AzimuthSpread);
             for (int k = 0; k < HeldOutDistances.Length; k++)
             {
                 HeldOutDistances[k] = p.GetWithDefault("heldout_d" + k, DefaultDistances[k]);
@@ -45,7 +48,7 @@ namespace Training
             if (lesson < 2) return (Vector3.zero, 1f, 0, false);
             if (lesson == 2) return (At(0f, 22f, -15f), 12f, 0, false); // land anywhere 10-34 out in front
             float az;
-            do az = Random.Range(-AzimuthSpread, AzimuthSpread);
+            do az = Random.Range(AzimuthLo, AzimuthHi);
             while (IsHeldOut(az));
             int sector = ReachRamp.SectorOf(az);
             float reach = Mathf.Clamp(ReachRamp.Reach(sector), MinDistance + FrontierWidth, MaxDistance);
