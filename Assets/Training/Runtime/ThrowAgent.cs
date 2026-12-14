@@ -1160,7 +1160,7 @@ namespace Training
 
         /// <summary>
         /// Horizontal distance from the shoulder at which a drag-free flight from p with velocity v comes down through height y,
-        /// or -1 if it never does or lands outside the target azimuths (60 degrees either side of -z, plus 5); in arm units.
+        /// or -1 if it never does or lands outside the training fan (azimuth_lo..azimuth_hi, default 60 degrees either side of -z) plus 5; in arm units.
         /// </summary>
         float Carry(Vector3 p, Vector3 v, float y)
         {
@@ -1171,7 +1171,7 @@ namespace Training
             if (t <= 0f) return -1f;
             float x = p.x + v.x * t, z = p.z + v.z * t;
             float az = Mathf.Atan2(x, -z) * Mathf.Rad2Deg;
-            if (Mathf.Abs(az) > TargetSampler.AzimuthSpread + 5f) return -1f;
+            if (az < TargetSampler.AzimuthLo - 5f || az > TargetSampler.AzimuthHi + 5f) return -1f;
             return D(new Vector2(x, z).magnitude);
         }
 
