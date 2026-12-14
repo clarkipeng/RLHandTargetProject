@@ -142,6 +142,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_reach64` (`far_reach60` + 4M, `reach_start` 64.5) | 54 / 66 | 41 / 60 | 27 / 57 | 2 / 57 | 124 / 240 |
 | `far_reach68` (`far_reach64` + 4M, `reach_start` 68.5) | 56 / 66 | 38 / 61 | 30 / 56 | 2 / 57 | 126 / 240 |
 | `far_sectors` (`far_reach68` + 4M, 4 per-sector ramps from 40) | 59 / 66 | 43 / 61 | 37 / 57 | 10 / 56 | 149 / 240 |
+| `far_sectors30` (`far_sectors` + 4M, sector ramps from 30) | 60 / 65 | 50 / 62 | 36 / 57 | 3 / 56 | 149 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -190,6 +191,12 @@ Held out: 149 (from 126, about 3 standard errors), and the 70 band 10 / 56 (from
 -10 at 58 out now hits 7 / 8 (from 2 / 8).
 The -60..-30 sector never left 40: -50 still misses from 44 out, though its throws there carry 35.9 (from 29.1).
 [far_sectors-t23.mp4](media/far/far_sectors-t23.mp4) (stills [far_sectors-t23-sheet.jpg](media/far/far_sectors-t23-sheet.jpg)) records 16 s of throws at target 23 (+50, 70 out): 16 hits in 17.
+
+`far_sectors30` (`ml/config/far_sectors30.yaml`) trains `far_sectors` 4M steps more with every sector's ramp from 30, so the -60..-30 sector, stuck at 40, gets frontier targets it hits.
+It is a null result on that sector: it climbed from 30 to 40.2 and stopped where `far_sectors`' did, and -50 still misses from 44 out (throws carry 35.5).
+The total is unchanged (149) but moves: the 44 band gains 7 (-30 at 44 out 9 / 10, from 3 / 9), the 70 band loses 7 (+50 3 / 9, from 9 / 9), since the + sectors climbed back only to 63.8 and 64.8 in 4M steps.
+The -50 throws are not held back by a joint limit: in the clips, the shoulder of a +50 throw at 70 out sweeps to within 5 degrees of its stops (x and y to -90, z to -96), while at -50 it stays between -67 and 27 on every axis and never comes near one; the policy has not found the large shoulder swing toward that side.
+[far_sectors30-t6.mp4](media/far/far_sectors30-t6.mp4) (stills [far_sectors30-t6-sheet.jpg](media/far/far_sectors30-t6-sheet.jpg)) records 16 s of throws at target 6 (-50, 44 out): short, 0 hits in 18.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
