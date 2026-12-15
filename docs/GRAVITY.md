@@ -146,6 +146,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_left` (`far_sectors` + 2M, trained only toward -60..-30) | 60 / 65 | 48 / 60 | 38 / 59 | 9 / 56 | 155 / 240 |
 | `far_left2` (`far_left` + 2M, `reach_threshold` 0.15) | 59 / 65 | 51 / 62 | 36 / 58 | 5 / 55 | 151 / 240 |
 | `far_left3` (`far_left2` + 2M, ramp from 46.5) | 58 / 65 | 43 / 62 | 22 / 58 | 9 / 55 | 132 / 240 |
+| `far_windup` (`far_sectors` + 2.5M, `windup_release` 0.5) | 59 / 64 | 48 / 62 | 37 / 58 | 8 / 56 | 152 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -222,6 +223,9 @@ Is a long throw toward -50 possible at all? `ml/probe.py` now counts only carrie
 With the real-size settings its best open-loop swing carries 30.8 toward -55..-45 and 29.2 toward -35..-25, but only 44.4 toward +45..+55, where the policy throws 77: the probe undershoots the arm by more than 30 and the ball still drifts 8-15 in the hand, so it neither proves nor rules out a long -50 throw.
 Not tried: fixing the probe for the held, real-size start so it measures the fastest release the arm's limits allow (if it is under 115, the 70 band is out of reach at real size and gravity); a wind-up reward tied to the target's distance (backswing already grows with distance, 23 to 55, so it is not what is missing).
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
+
+`far_windup` (`ml/config/far_windup.yaml`, `windup_release` in ThrowAgent.cs) pays for the wind-up the rest pose lacks. The hand rests pointing at -45 degrees, so a throw to +50 sweeps 95 degrees from rest (vrel 97 at 44 out, backswing 34) while -50 has none (backswing 14, vrel 48). At each release the agent adds `windup_release x lacking x min(backswing/40, 1) x carried`, with `lacking = max(0, 1 - |azimuth + 45| / 95)` (0.95 at -50, 0.84 at -30, 0.42 at +10, 0 at +50), and `carried = clamp((release speed / least speed that reaches the target - 0.5) / 0.5)`, so nothing is paid without a throw that nearly reaches. Weight 0.5, default 0; no torque cap or joint limit changed. `far_sectors` + 2.5M steps.
+Held out: 152 / 240 (149 for `far_sectors`, 155 for `far_left`; one SE is 7), bands 30/44/58/70 59/64, 48/62, 37/58, 8/56. The term works on what it pays for: -50 backswing 12 to 27 degrees, vrel 34 to 38, carry 22.6 to 26.4; -30 backswing 25 to 41, vrel 45 to 53, carry 29.6 to 36.4. Hits barely follow: -50 10 / 40 (9), -30 19 / 40 (14), and -50 at 44 out is still 0 / 9 (carry 40.0 from 35.9, vrel 52, backswing 61 against 20), so a larger backswing alone does not reach 44. Gains are inside the noise, a null for the -50 hits; the clip [far_windup-t6.mp4](media/far/far_windup-t6.mp4) (stills [far_windup-t6-sheet.jpg](media/far/far_windup-t6-sheet.jpg)) records 16 s at target 6 (-50, 30 out).
 
 ## Curriculum
 
