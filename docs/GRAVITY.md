@@ -146,6 +146,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_left` (`far_sectors` + 2M, trained only toward -60..-30) | 60 / 65 | 48 / 60 | 38 / 59 | 9 / 56 | 155 / 240 |
 | `far_left2` (`far_left` + 2M, `reach_threshold` 0.15) | 59 / 65 | 51 / 62 | 36 / 58 | 5 / 55 | 151 / 240 |
 | `far_left3` (`far_left2` + 2M, ramp from 46.5) | 58 / 65 | 43 / 62 | 22 / 58 | 9 / 55 | 132 / 240 |
+| `far_demo` (`far_sectors` + 3M, behavioral cloning 0.5 for 1M steps on 6 demonstrated -50 swings) | 21 / 64 | 25 / 60 | 29 / 63 | 2 / 53 | 77 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -224,6 +225,14 @@ Its "drift 8-15" was a wrong measurement (it tracked the rotating upper arm, not
 Check: replaying `far_sectors`' own actions open loop gives the probe's carry at y=-12 next to the policy's thrown figure (+50 at 70 out: policy 65.6 at 116 units/s, probe 77.0 at 114; +30: 76.7 and 67.9; 58 out: 55 and 55-59), and a seeded search toward +45..+55 reaches 78.0 at 115.9 units/s, so the probe passes the +50 check (the old "77" for +50 was really +30; +50 at 70 is thrown at about 66).
 Toward -55..-45 the best open-loop swing carries 51.5 at 76 units/s (seeded from the -50 policy episode at 44 out; 70 generations, still creeping at 44.8 after 30) and 51.3 at 104 units/s (seeded at 58 out), 36.5 unseeded; toward -35..-25 it carries 51.5 at 78.5 (unseeded 33.7). The same measure is 78 toward +50.
 So -50 at 44 out is within reach of the arm as it is (the probe's 51 is about 44 as the policy's thrown figure, which the trained policies leave at 36-40) while -50 at 58 out was not found: the arm points along -50 at rest, so the throw needs a wind-up, and the search found no swing past about 51. This is a search result, not a proof of a hard limit, and the seeds come from policies that fail toward -50.
+`far_demo` (`ml/config/far_demo.yaml`) teaches the -50 wind-up by imitation, and fails.
+`ml/demo.py` plays the probe's `m50s` swing (40 knots, `ml/demo_plans.json`) in the real training environment with a finger release, and records it with a `DemonstrationRecorder` (`-demoDir`; `demo_az/dist/y` move the target).
+Of the three -50 swings only `m50s` repeats: `l50s6` threw 52 once and 18 on the rerun, `l50s12` 11-36 depending on release time, while `m50s` throws 44-47 at every release within 2 decisions (open-loop it carries 44.8 in the probe, 47 as thrown).
+Six demos were kept, all of that swing at 44 out, height -5, azimuths -54, -56 and -58 (outside the held-out -50 band): 5 hit, the sixth misses by 0.01 (thrown 39.4-41.6 at the hit; vrel 61-68, backswing 24).
+`far_sectors` + 3M steps with `behavioral_cloning` strength 0.5 for the first 1M: 77 / 240 held out (149 for `far_sectors`, 155 for `far_left`; one standard error about 7), per band 21 / 64, 25 / 60, 29 / 63, 2 / 53.
+-50: 0 / 38 (thrown 16.6, backswing 28.0, vrel 35.9; `far_sectors` 9 / 40, 22.6, 12.1, 33.7), and at 44 out 0 / 8 with thrown 21.1 (35.9 before). -30: 0 / 42, thrown 19.5 (`far_sectors` 14 / 40, 29.6).
+So six near-identical demonstrations at strength 0.5 did not teach a wind-up; they pulled the whole policy off its throws (the 30 band fell from 59 to 21), the -50 carry fell, and no -50 throw hit.
+A gentler version (strength 0.1, or GAIL) with demos at several azimuths and distances is untried; the swing found is one motion and the target observation barely tells the policy when to use it.
 Training noise is small: `Policy/Entropy` -1.25 per action is a sigma of 0.07 on actions in [-1, 1], flat through `far_wide` and `far_ctrl`.
 
 ## Curriculum
