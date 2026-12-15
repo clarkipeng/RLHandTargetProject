@@ -124,6 +124,12 @@ namespace Training
         // Wind-up shaping (windup_bonus, default 0): paid at release for a backswing followed by a forward swing,
         // annealed to zero as the reach ramp gets to windup_bonus_end.
         float windupBonus, windupBonusEnd;
+        // windup_release (default 0): at release, times the run-up the target's azimuth lacks (the rest hand points at RestAzimuth;
+        // a throw to +50 sweeps 95 degrees from it, a throw to -50 almost none) times the backswing (full at 40 degrees),
+        // times how far the throw carries (0 below half of the least speed that reaches the target, full at it). Nothing is
+        // paid without a throw that nearly reaches, and the factor is zero where the arm already has its run-up.
+        float windupRelease;
+        public const float RestAzimuth = -45f, FullRunUp = 95f, FullBackswing = 40f;
         float touchShaping;                       // touch_shaping (default 0.06): see Potential
         bool poseRelative;                        // pose_relative (default 0): see OnActionReceived
         // start_held (default 0): every episode begins with the ball in the closed hand instead of on the pedestal. The ball is
@@ -381,6 +387,7 @@ namespace Training
             smoothing = Mathf.Clamp(p.GetWithDefault("action_smoothing", 0.25f), 0.01f, 1f); // per physics step: 0.25 ~ 13 ms, 0.05 ~ 80 ms
             windupBonus = p.GetWithDefault("windup_bonus", 0f);
             windupBonusEnd = p.GetWithDefault("windup_bonus_end", 60f);
+            windupRelease = p.GetWithDefault("windup_release", 0f);
             probe = p.GetWithDefault("probe", 0f) > 0.5f;
             probeSeconds = p.GetWithDefault("probe_seconds", 2.5f);
             if (probe && !startHeld) throw new System.InvalidOperationException("probe 1 needs start_held 1: the probe swings the held ball");
@@ -814,6 +821,15 @@ namespace Training
                         AddReward(bonus);
                         Academy.Instance.StatsRecorder.Add("Task/WindupBonus", bonus);
                         Academy.Instance.StatsRecorder.Add("Task/WindupBonusScale", windupBonus * anneal);
+                    }
+                    if (windupRelease > 0f && evalTarget < 0 && lesson >= 2)
+                    {
+                        float az = Mathf.Atan2(targetPos.x, -targetPos.z) * Mathf.Rad2Deg;
+                        float lacking = Mathf.Clamp01(1f - Mathf.Abs(az - RestAzimuth) / FullRunUp);
+                        float carried = Mathf.Clamp01((ball.velocity.magnitude / LeastSpeed(releasePoint) - 0.5f) / 0.5f);
+                        float paid = windupRelease * lacking * Mathf.Clamp01(backswing / FullBackswing) * carried;
+                        AddReward(paid);
+                        Academy.Instance.StatsRecorder.Add("Task/WindupRelease", paid);
                     }
                     if (sequenceBonus > 0f && evalTarget < 0 && lesson >= 2 && forwardSwing > 20f)
                     {
