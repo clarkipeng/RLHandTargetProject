@@ -428,6 +428,10 @@ namespace Training
             frontierTarget = false;
             if (evalTarget >= 0) (targetPos, targetRadius) = TargetSampler.HeldOut(evalTarget);
             else (targetPos, targetRadius, sector, frontierTarget) = TargetSampler.Sample(lesson);
+            // demo_dist > 0 (ml/demo.py): the target goes to demo_az / demo_dist / demo_y wherever eval_target or the sampler put it, so a
+            // demonstrated swing can be paired with a target it lands on that is not a held-out one.
+            float demoDist = p.GetWithDefault("demo_dist", 0f);
+            if (demoDist > 0f) targetPos = TargetSampler.At(p.GetWithDefault("demo_az", 0f), demoDist, p.GetWithDefault("demo_y", -2f));
             targetDistance = new Vector2(targetPos.x, targetPos.z).magnitude;   // arm units, like the reach ramp
             targetPos *= U; targetRadius *= U;
             target.transform.position = transform.position + targetPos;

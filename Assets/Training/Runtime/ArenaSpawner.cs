@@ -1,6 +1,7 @@
 using System;
 using Unity.MLAgents;
 using Unity.MLAgents.Actuators;
+using Unity.MLAgents.Demonstrations;
 using Unity.MLAgents.Policies;
 using UnityEngine;
 
@@ -23,6 +24,7 @@ namespace Training
             Application.targetFrameRate = -1;
             Time.maximumDeltaTime = 1f / 3f;
             int n = ArgInt("-arenas", arenas);
+            string demoDir = ArgString("-demoDir");   // ml/demo.py: record every arena's episodes as an ML-Agents .demo file in this directory
             int actions = ThrowAgent.CountActions(armPrefab);
             int obs = ThrowAgent.CountObservations(actions);
             Physics.defaultSolverIterations = ConfigManager.Instance.solverIterations;
@@ -46,11 +48,23 @@ namespace Training
                 agent.arenaIndex = i;
                 agent.arenaCount = n;
                 agent.spacing = spacing;   // the agent places its arena when it builds the scene (world_scale is known only then)
+                if (demoDir != null)
+                {
+                    var rec = go.AddComponent<DemonstrationRecorder>();
+                    rec.Record = true; rec.DemonstrationName = $"swing{i}"; rec.DemonstrationDirectory = demoDir;
+                }
                 var dr = go.AddComponent<DecisionRequester>();
                 dr.DecisionPeriod = ThrowAgent.PhysicsStepsPerDecision;
                 dr.TakeActionsBetweenDecisions = true;
                 go.SetActive(true);
             }
+        }
+
+        static string ArgString(string name)
+        {
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, name);
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         }
 
         static int ArgInt(string name, int fallback)

@@ -78,7 +78,7 @@ namespace Training
             return (At(az, HeldOutDistances[k], HeldOutHeights[k]), FinalRadius);
         }
 
-        static Vector3 At(float azimuthDeg, float distance, float y)
+        public static Vector3 At(float azimuthDeg, float distance, float y)
         {
             float a = azimuthDeg * Mathf.Deg2Rad;
             return new Vector3(Mathf.Sin(a) * distance, y, -Mathf.Cos(a) * distance);
