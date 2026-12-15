@@ -124,7 +124,18 @@ namespace Training
         // Wind-up shaping (windup_bonus, default 0): paid at release for a backswing followed by a forward swing,
         // annealed to zero as the reach ramp gets to windup_bonus_end.
         float windupBonus, windupBonusEnd;
+        // windup_release (default 0): at release, times the run-up the target's azimuth lacks (the rest hand points at RestAzimuth;
+        // a throw to +50 sweeps 95 degrees from it, a throw to -50 almost none) times the backswing (full at 40 degrees),
+        // times how far the throw carries (0 below half of the least speed that reaches the target, full at it). Nothing is
+        // paid without a throw that nearly reaches, and the factor is zero where the arm already has its run-up.
+        float windupRelease;
+        public const float RestAzimuth = -45f, FullRunUp = 95f, FullBackswing = 40f;
         float touchShaping;                       // touch_shaping (default 0.06): see Potential
+        // hold_shaping (default 1): 0 makes Potential() zero in a held start, so nothing is paid or lost for the ball's height, the grip or
+        // the reach while it is held; the terminal terms (drop, held to the end) read the same potential and so are zero too.
+        // shapingPaid: this episode's net reward from Potential (steps and terminals), for the eval log.
+        bool holdShaping = true;
+        float shapingPaid, potentialPeak;         // potentialPeak: the highest Potential() this episode (the eval log's drop is that minus the frozen value)
         bool poseRelative;                        // pose_relative (default 0): see OnActionReceived
         // start_held (default 0): every episode begins with the ball in the closed hand instead of on the pedestal. The ball is
         // pinned at the grip point while the fingers are driven shut (HoldSetupSteps), then it is a free body held by friction
@@ -381,6 +392,8 @@ namespace Training
             smoothing = Mathf.Clamp(p.GetWithDefault("action_smoothing", 0.25f), 0.01f, 1f); // per physics step: 0.25 ~ 13 ms, 0.05 ~ 80 ms
             windupBonus = p.GetWithDefault("windup_bonus", 0f);
             windupBonusEnd = p.GetWithDefault("windup_bonus_end", 60f);
+            windupRelease = p.GetWithDefault("windup_release", 0f);
+            holdShaping = p.GetWithDefault("hold_shaping", 1f) > 0.5f;
             probe = p.GetWithDefault("probe", 0f) > 0.5f;
             probeSeconds = p.GetWithDefault("probe_seconds", 2.5f);
             if (probe && !startHeld) throw new System.InvalidOperationException("probe 1 needs start_held 1: the probe swings the held ball");
@@ -454,12 +467,12 @@ namespace Training
             System.Array.Clear(recentStep, 0, recentStep.Length); System.Array.Clear(windowPeak, 0, windowPeak.Length);
             System.Array.Clear(governed, 0, governed.Length); System.Array.Clear(previousVelocity, 0, previousVelocity.Length); System.Array.Clear(peakSustained, 0, peakSustained.Length);
             for (int i = 0; i < drives.Count; i++) lastPosition[i] = JointValue(drives[i].body.jointPosition, drives[i].body, drives[i].axis);
-            heldSpeed = releaseSpeed = backswing = windupTime = forwardSwing = energy = 0f;
+            heldSpeed = releaseSpeed = backswing = windupTime = forwardSwing = energy = shapingPaid = 0f;
             System.Array.Clear(overCap, 0, overCap.Length); System.Array.Clear(peakStep, 0, peakStep.Length);
             System.Array.Clear(peakContact, 0, peakContact.Length); System.Array.Clear(peakPushing, 0, peakPushing.Length);
             probeBest = probeBestHigh = probeBestSpeed = -1f; probeBestStep = probeHistoryAtBest = 0;
             System.Array.Clear(probePeakSpeed, 0, probePeakSpeed.Length);
-            potential = Potential();
+            potential = potentialPeak = Potential();
         }
 
         static ArticulationReducedSpace Zero(int dofs) =>
@@ -478,6 +491,7 @@ namespace Training
 
         float Potential()
         {
+            if (startHeld && !holdShaping) return 0f;
             float reach = 1f - Mathf.Clamp01(D((Grip - ball.position).magnitude) / 25f);
             int n = HandContacts(out bool tp);
             bool g = n >= 2 && tp;
@@ -796,7 +810,9 @@ namespace Training
                 // Shaping potential, frozen once the ball is thrown (letting go must not cost reward).
                 float phi = Potential();
                 AddReward(phi - potential);
+                shapingPaid += phi - potential;
                 potential = phi;
+                potentialPeak = Mathf.Max(potentialPeak, phi);
                 noContactSteps = n == 0 ? noContactSteps + 1 : 0;
                 if (everLifted && noContactSteps >= 12) // 50 ms without touching the hand after a held lift
                 {
@@ -814,6 +830,15 @@ namespace Training
                         AddReward(bonus);
                         Academy.Instance.StatsRecorder.Add("Task/WindupBonus", bonus);
                         Academy.Instance.StatsRecorder.Add("Task/WindupBonusScale", windupBonus * anneal);
+                    }
+                    if (windupRelease > 0f && evalTarget < 0 && lesson >= 2)
+                    {
+                        float az = Mathf.Atan2(targetPos.x, -targetPos.z) * Mathf.Rad2Deg;
+                        float lacking = Mathf.Clamp01(1f - Mathf.Abs(az - RestAzimuth) / FullRunUp);
+                        float carried = Mathf.Clamp01((ball.velocity.magnitude / LeastSpeed(releasePoint) - 0.5f) / 0.5f);
+                        float paid = windupRelease * lacking * Mathf.Clamp01(backswing / FullBackswing) * carried;
+                        AddReward(paid);
+                        Academy.Instance.StatsRecorder.Add("Task/WindupRelease", paid);
                     }
                     if (sequenceBonus > 0f && evalTarget < 0 && lesson >= 2 && forwardSwing > 20f)
                     {
@@ -883,9 +908,9 @@ namespace Training
             if (landed || flewAway || timeout || (thrown && steps * Time.fixedDeltaTime >= EpisodeSeconds))
             {
                 if (thrown && lesson >= 2) AddReward(0.25f * Mathf.Exp(-Mathf.Max(0f, minGap) / gapScale));
-                if (landed && !thrown) AddReward(-potential - 0.1f); // dropped: hand back the shaping (terminal potential 0) and a little more
+                if (landed && !thrown) { AddReward(-potential - 0.1f); shapingPaid -= potential; } // dropped: hand back the shaping (terminal potential 0) and a little more
                 bool heldOn = timeout && !landed && !thrown && lesson >= 2;
-                if (heldOn) AddReward(-potential); // throw lessons: holding on to the end is worth nothing; any throw beats it
+                if (heldOn) { AddReward(-potential); shapingPaid -= potential; } // throw lessons: holding on to the end is worth nothing; any throw beats it
                 Finish(false, timeout && !landed && !heldOn);
             }
         }
@@ -1096,7 +1121,7 @@ namespace Training
                     + $" pkc {G(peakContact.Select(c => c ? 1f : 0f).ToArray(), "0")} pkp {G(peakPushing.Select(c => c ? 1f : 0f).ToArray(), "0")}"
                     + $" pkt {G(peakStep.Select(t => (float)(t - releaseStep)).ToArray(), "0")} over {G(overCap.Select(c => (float)c).ToArray(), "0")}"
                     + System.FormattableString.Invariant($" fwd {forwardSwing:0.0}") + $" sspeed {G(peakSustained, "0")} wspeed {G(windowPeak, "0")} gov {G(governed.Select(c => (float)c).ToArray(), "0")}"
-                    + System.FormattableString.Invariant($" energy {energy:0.0000}"));
+                    + System.FormattableString.Invariant($" energy {energy:0.0000} shaping {shapingPaid:0.0000} drop {potentialPeak - potential:0.0000}"));
             }
             if (interrupted) EpisodeInterrupted(); else EndEpisode();
         }
