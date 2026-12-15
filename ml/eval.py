@@ -32,7 +32,7 @@ HIT_RETURN = 1.2
 GROUPS = ["shoulder", "elbow", "wrist", "fingers"]
 LINE = re.compile(r"\[eval\] target (\d+) hit (\d) grasp (\d) lift (\d) throw (\d) gap (\S+) dist (\S+) thrown (\S+) vrel (\S+) "
                   r"backswing (\S+) windup (\S+) share (\S+) speed (\S+) accel (\S+) torque (\S+)"
-                  r"(?: pkc (\S+) pkp (\S+) pkt (\S+) over (\S+) fwd (\S+))?(?: sspeed (\S+))?(?: wspeed (\S+))?(?: gov (\S+))?(?: energy (\S+))?")
+                  r"(?: pkc (\S+) pkp (\S+) pkt (\S+) over (\S+) fwd (\S+))?(?: sspeed (\S+))?(?: wspeed (\S+))?(?: gov (\S+))?(?: energy (\S+))?(?: shaping (\S+))?(?: drop (\S+))?")
 
 
 def parse_log(path):
@@ -56,6 +56,10 @@ def parse_log(path):
             rows[-1]["gov"] = vec(g[22])
         if g[23] is not None:  # the episode's arm work as a fraction of full power x seconds (energy_cost's measure)
             rows[-1]["energy"] = float(g[23])
+        if g[24] is not None:  # the episode's net reward from the shaping potential (held-start steps and terminals)
+            rows[-1]["shaping"] = float(g[24])
+        if g[25] is not None:  # how far the potential had fallen from its episode peak when the ball left the hand
+            rows[-1]["drop"] = float(g[25])
     return rows
 
 
