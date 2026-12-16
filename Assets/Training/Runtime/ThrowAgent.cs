@@ -135,6 +135,12 @@ namespace Training
         // the reach while it is held; the terminal terms (drop, held to the end) read the same potential and so are zero too.
         // shapingPaid: this episode's net reward from Potential (steps and terminals), for the eval log.
         bool holdShaping = true;
+        // aim_s (default 0, off): the aim objective. At release, the drag-free flight's closest approach of the ball's centre to the
+        // target's centre (miss, arm units) pays exp(-(miss / (aim_s * radius))^2), a bell curve in place of the gap_scale terms (the
+        // release and the final one), which pay 82% for a miss of 5 at gap_scale 25. hit_center: a hit also pays hit_center times how
+        // near the centre it struck (1 at the centre, 0 at the rim). action_noise: Gaussian noise of that size on every applied action,
+        // in training only, so only a swing that still works when it is a little off scores.
+        float aimS, hitCenter, actionNoise;
         float shapingPaid, potentialPeak;         // potentialPeak: the highest Potential() this episode (the eval log's drop is that minus the frozen value)
         bool poseRelative;                        // pose_relative (default 0): see OnActionReceived
         // start_held (default 0): every episode begins with the ball in the closed hand instead of on the pedestal. The ball is
@@ -394,6 +400,9 @@ namespace Training
             windupBonusEnd = p.GetWithDefault("windup_bonus_end", 60f);
             windupRelease = p.GetWithDefault("windup_release", 0f);
             holdShaping = p.GetWithDefault("hold_shaping", 1f) > 0.5f;
+            aimS = p.GetWithDefault("aim_s", 0f);
+            hitCenter = p.GetWithDefault("hit_center", 0f);
+            actionNoise = p.GetWithDefault("action_noise", 0f);
             probe = p.GetWithDefault("probe", 0f) > 0.5f;
             probeSeconds = p.GetWithDefault("probe_seconds", 2.5f);
             if (probe && !startHeld) throw new System.InvalidOperationException("probe 1 needs start_held 1: the probe swings the held ball");
@@ -602,7 +611,9 @@ namespace Training
             float jerk = 0f;
             for (int i = 0; i < action.Length; i++)
             {
-                float v = Mathf.Clamp(a[i], -1f, 1f);
+                float v = a[i];
+                if (actionNoise > 0f && evalTarget < 0 && !probe) v += actionNoise * Gaussian();
+                v = Mathf.Clamp(v, -1f, 1f);
                 // A drive with a start pose of its own (pose_<i>, e.g. the shoulder 45 degrees forward) takes actions relative to it:
                 // 0 holds the start pose and +-1 still reach the limits. Otherwise a fresh policy (actions near 0) would swing
                 // the arm straight out at once, away from the ball.
@@ -866,7 +877,13 @@ namespace Training
                         // Immediate feedback on the throw itself: how close the ball's ballistic flight will pass the target.
                         float predicted = D(PredictedGap(releasePoint, ball.velocity));
                         Academy.Instance.StatsRecorder.Add("Task/PredictedGap", predicted);
-                        AddReward(0.5f * Mathf.Exp(-Mathf.Max(0f, predicted) / gapScale));
+                        if (aimS > 0f)
+                        {
+                            float miss = (predicted + D(targetRadius + ballRadius)) / (aimS * D(targetRadius));   // centre to centre, in units of aim_s radii
+                            AddReward(0.5f * Mathf.Exp(-miss * miss));
+                            Academy.Instance.StatsRecorder.Add("Task/AimMiss", miss);
+                        }
+                        else AddReward(0.5f * Mathf.Exp(-Mathf.Max(0f, predicted) / gapScale));
                     }
                     if (speedBonus > 0f && evalTarget < 0 && lesson >= 2)
                     {
@@ -897,6 +914,13 @@ namespace Training
                     var script = ball.GetComponent<ProjectileScript>();
                     if (script) script.hitTarget = true;
                     AddReward(0.5f);
+                    if (hitCenter > 0f)
+                    {
+                        // How near the centre: the centres' distance at impact, against the rim (target plus ball radius).
+                        float centred = 1f - Mathf.Clamp01((b - targetPos).magnitude / (targetRadius + ballRadius));
+                        AddReward(hitCenter * centred);
+                        Academy.Instance.StatsRecorder.Add("Task/HitCentred", centred);
+                    }
                     Succeed();
                     return;
                 }
@@ -907,7 +931,7 @@ namespace Training
             bool timeout = steps * Time.fixedDeltaTime >= EpisodeSeconds;
             if (landed || flewAway || timeout || (thrown && steps * Time.fixedDeltaTime >= EpisodeSeconds))
             {
-                if (thrown && lesson >= 2) AddReward(0.25f * Mathf.Exp(-Mathf.Max(0f, minGap) / gapScale));
+                if (thrown && lesson >= 2 && aimS <= 0f) AddReward(0.25f * Mathf.Exp(-Mathf.Max(0f, minGap) / gapScale));
                 if (landed && !thrown) { AddReward(-potential - 0.1f); shapingPaid -= potential; } // dropped: hand back the shaping (terminal potential 0) and a little more
                 bool heldOn = timeout && !landed && !thrown && lesson >= 2;
                 if (heldOn) { AddReward(-potential); shapingPaid -= potential; } // throw lessons: holding on to the end is worth nothing; any throw beats it
@@ -1071,6 +1095,9 @@ namespace Training
         }
 
         /// <summary>The least launch speed whose drag-free flight from p reaches the target's centre: v² = g (dy + sqrt(dy² + d²)).</summary>
+        /// <summary>A standard normal sample (Box-Muller).</summary>
+        static float Gaussian() => Mathf.Sqrt(-2f * Mathf.Log(1f - Random.value)) * Mathf.Cos(2f * Mathf.PI * Random.value);
+
         float LeastSpeed(Vector3 p)
         {
             Vector3 to = targetPos - p;
