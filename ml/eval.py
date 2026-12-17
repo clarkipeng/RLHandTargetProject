@@ -32,7 +32,8 @@ HIT_RETURN = 1.2
 GROUPS = ["shoulder", "elbow", "wrist", "fingers"]
 LINE = re.compile(r"\[eval\] target (\d+) hit (\d) grasp (\d) lift (\d) throw (\d) gap (\S+) dist (\S+) thrown (\S+) vrel (\S+) "
                   r"backswing (\S+) windup (\S+) share (\S+) speed (\S+) accel (\S+) torque (\S+)"
-                  r"(?: pkc (\S+) pkp (\S+) pkt (\S+) over (\S+) fwd (\S+))?(?: sspeed (\S+))?(?: wspeed (\S+))?(?: gov (\S+))?(?: energy (\S+))?(?: shaping (\S+))?(?: drop (\S+))?")
+                  r"(?: pkc (\S+) pkp (\S+) pkt (\S+) over (\S+) fwd (\S+))?(?: sspeed (\S+))?(?: wspeed (\S+))?(?: gov (\S+))?(?: energy (\S+))?(?: shaping (\S+))?(?: drop (\S+))?"
+                  r"(?: centred (\S+))?")
 
 
 def parse_log(path):
@@ -60,6 +61,8 @@ def parse_log(path):
             rows[-1]["shaping"] = float(g[24])
         if g[25] is not None:  # how far the potential had fallen from its episode peak when the ball left the hand
             rows[-1]["drop"] = float(g[25])
+        if g[26] is not None:
+            rows[-1]["centred"] = float(g[26])
     return rows
 
 
@@ -74,6 +77,9 @@ def summarize(rows):
         out.update({k + "_rate": sum(r[k] for r in rows) / len(rows) for k in ("grasp", "lift", "throw")})
         if "energy" in rows[0]:
             out["energy"] = float(np.mean([r["energy"] for r in rows]))
+    hits = [r for r in rows if r["hit"]]
+    if hits and all("centred" in r for r in hits):
+        out["hit_centred"] = float(np.mean([r["centred"] for r in hits]))
     t = [r for r in rows if r["throw"]]
     if t:
         mean = lambda k: float(np.mean([r[k] for r in t]))
