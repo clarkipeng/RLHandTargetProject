@@ -141,6 +141,7 @@ namespace Training
         // near the centre it struck (1 at the centre, 0 at the rim). action_noise: Gaussian noise of that size on every applied action,
         // in training only, so only a swing that still works when it is a little off scores.
         float aimS, hitCenter, actionNoise;
+        float hitCentred;                         // set and reported only on a hit
         float shapingPaid, potentialPeak;         // potentialPeak: the highest Potential() this episode (the eval log's drop is that minus the frozen value)
         bool poseRelative;                        // pose_relative (default 0): see OnActionReceived
         // start_held (default 0): every episode begins with the ball in the closed hand instead of on the pedestal. The ball is
@@ -914,13 +915,9 @@ namespace Training
                     var script = ball.GetComponent<ProjectileScript>();
                     if (script) script.hitTarget = true;
                     AddReward(0.5f);
-                    if (hitCenter > 0f)
-                    {
-                        // How near the centre: the centres' distance at impact, against the rim (target plus ball radius).
-                        float centred = 1f - Mathf.Clamp01((b - targetPos).magnitude / (targetRadius + ballRadius));
-                        AddReward(hitCenter * centred);
-                        Academy.Instance.StatsRecorder.Add("Task/HitCentred", centred);
-                    }
+                    hitCentred = HitCentrality(b - targetPos, ball.velocity, targetRadius + ballRadius);
+                    if (hitCenter > 0f) AddReward(hitCenter * hitCentred);
+                    Academy.Instance.StatsRecorder.Add("Task/HitCentred", hitCentred);
                     Succeed();
                     return;
                 }
@@ -1080,6 +1077,15 @@ namespace Training
             }
         }
 
+        /// <summary>At first contact the centres are still a radius sum apart. Measure the perpendicular
+        /// distance from the target centre to the incoming line of flight. A direct hit scores 1, a graze 0.</summary>
+        public static float HitCentrality(Vector3 offset, Vector3 velocity, float contactRadius)
+        {
+            if (velocity.sqrMagnitude == 0f) return 0f;
+            float miss = Vector3.ProjectOnPlane(offset, velocity).magnitude;
+            return 1f - Mathf.Clamp01(miss / contactRadius);
+        }
+
         /// <summary>Closest approach (surface to surface) of a drag-free flight from p with velocity v to the target, until the floor.</summary>
         float PredictedGap(Vector3 p, Vector3 v)
         {
@@ -1148,7 +1154,8 @@ namespace Training
                     + $" pkc {G(peakContact.Select(c => c ? 1f : 0f).ToArray(), "0")} pkp {G(peakPushing.Select(c => c ? 1f : 0f).ToArray(), "0")}"
                     + $" pkt {G(peakStep.Select(t => (float)(t - releaseStep)).ToArray(), "0")} over {G(overCap.Select(c => (float)c).ToArray(), "0")}"
                     + System.FormattableString.Invariant($" fwd {forwardSwing:0.0}") + $" sspeed {G(peakSustained, "0")} wspeed {G(windowPeak, "0")} gov {G(governed.Select(c => (float)c).ToArray(), "0")}"
-                    + System.FormattableString.Invariant($" energy {energy:0.0000} shaping {shapingPaid:0.0000} drop {potentialPeak - potential:0.0000}"));
+                    + System.FormattableString.Invariant($" energy {energy:0.0000} shaping {shapingPaid:0.0000} drop {potentialPeak - potential:0.0000}")
+                    + (hit ? System.FormattableString.Invariant($" centred {hitCentred:0.0000}") : ""));
             }
             if (interrupted) EpisodeInterrupted(); else EndEpisode();
         }

@@ -152,6 +152,7 @@ Mean reward rose from 0.62 at 0.1M to 0.83 at 3M. On the same 240 held-out throw
 | `far_free` (`far_left_windup` with `energy_cost` 0 and `hold_shaping` 0) | 63 / 66 | 46 / 60 | 37 / 57 | 3 / 57 | 149 / 240 |
 | `far_long` (`far_free` + 4.5M, same settings) | 52 / 65 | 48 / 61 | 23 / 58 | 9 / 56 | 132 / 240 |
 | `far_aim` (`far_long` + 2.5M, full fan, aim reward) | 54 / 65 | 51 / 61 | 38 / 58 | 5 / 56 | 148 / 240 |
+| `far_center` (same start and settings as `far_aim`, corrected hit score) | 58 / 65 | 55 / 62 | 34 / 56 | 2 / 57 | 149 / 240 |
 
 The control, `far_ctrl` (`ml/config/far_ctrl.yaml`: every `far_g05` setting, `gravity_scale` 1 throughout, `Throw-3000013`), hits as much or more: 108 against 101, about 1 standard error the other way, and the same 16 in the 58 band.
 So the gain over `far_wide` (93 to 101-108, the 58 band 8 to 16) came from the extra 3M steps, not from the gravity schedule; the schedule did not help. The 70 band is still 0, its mean throw distance 14-15.
@@ -200,6 +201,7 @@ Held out: 149 (from 126, about 3 standard errors), and the 70 band 10 / 56 (from
 -10 at 58 out now hits 7 / 8 (from 2 / 8).
 The -60..-30 sector never left 40: -50 still misses from 44 out, though its throws there carry 35.9 (from 29.1).
 [far_sectors-t23.mp4](media/far/far_sectors-t23.mp4) (stills [far_sectors-t23-sheet.jpg](media/far/far_sectors-t23-sheet.jpg)) records 16 s of throws at target 23 (+50, 70 out): 16 hits in 17.
+The [slow-motion flight](media/far/far_sectors-flight.mp4) shows one hit from a separate recording at the same target. The player recorded 19 hits in 20 completed throws. The held-out evaluation scored 9/9 there and 10/56 across the whole 70 band.
 
 `far_sectors30` (`ml/config/far_sectors30.yaml`) trains `far_sectors` 4M steps more with every sector's ramp from 30, so the -60..-30 sector, stuck at 40, gets frontier targets it hits.
 It is a null result on that sector: it climbed from 30 to 40.2 and stopped where `far_sectors`' did, and -50 still misses from 44 out (throws carry 35.5).
@@ -259,6 +261,30 @@ Held out: 132 / 240 (`far_free` 149, `far_left` 155; one SE is 7), bands 30/44/5
 
 `far_aim` (`ml/config/far_aim.yaml`) asks whether paying for accuracy, not closeness, gives a more accurate throw. Three settings in ThrowAgent.cs, each 0 (off) by default. `aim_s` replaces both gap terms, the one at release and the terminal one, with 0.5·exp(-(miss / (`aim_s`·target radius))²), where miss is the predicted centre-to-centre distance at release: with `aim_s` 2 and radius 4, a miss of 8 from the centre pays 37% (the old exp(-gap/25) paid 82% for a gap of 5 and 67% for 10). `hit_center` adds up to that much on a hit, the more the closer the ball lands to the centre. `action_noise` adds Gaussian noise of that size to every action in training (not in eval), so a swing has to land despite small errors. `far_aim` trains `far_long` 2.5M steps on the full fan with `aim_s` 2, `hit_center` 0.5, `action_noise` 0.05 and `elbow_bonus` 0, and keeps `speed_bonus`, since the narrow aim term pays almost nothing for a short throw at 70 out. It gave up its place twice to a timed run and resumed from its checkpoint at 384k.
 Held out: 148 / 240 (`far_long` 132, `far_free` 149, `far_left` 155; one SE is 7), bands 54/65, 51/61, 38/58, 5/56. Mean closest-approach miss (0 on a hit), `far_aim` against `far_long`: 0.0 / 0.4 at 30 out, 0.1 / 0.2 at 44, 8.6 / 8.0 at 58, 23.0 / 23.7 at 70. A null result: it gains back what `far_long` lost on the right, as full-fan training alone would be expected to, and ties `far_free`; the misses that remain are throws that fall short at 58 and 70 out, which a tighter aim term does not fix. -50 at 44 out falls from 6 / 9 to 3 / 9 (miss 0.9, carry 41.7); -50 overall 12 / 40, backswing 58 degrees (`far_long` 48); -30 17 / 42, thrown 37.6, vrel 55 (32.4, 48). No clip: it does not beat `far_left`.
+
+## Scoring the path of a hit
+
+A direct hit and a graze both end on the first physics step at which the ball overlaps the target. The original `hit_center` score in `far_aim` measured the overlap depth divided by the sum of the radii. At exact first contact that score is zero for both throws. The reward mostly reflected how far the ball moved into the target in one physics step.
+
+`far_center` measures the perpendicular distance from the target centre to the ball's line of flight at that step. The score falls linearly from 1 for a direct hit to 0 for a tangent, using the combined radius of the target and ball. A stationary ball earns no bonus. This local approximation uses the direction of travel at contact.
+
+Replaying `far_aim` with the new player reproduced all 240 logged throws, including the same 148 hits. Across those hits the original score averaged approximately 0.035 (from the rounded gaps divided by 4.6 arm units) and the new score averaged 0.548. At a weight of 0.5 the average bonus on the same hits changes from about 0.018 to 0.274. That comparison measures the change to the reward alone.
+
+The player records `Task/HitCentred` even when the bonus is disabled. `ml/eval.py` uses actual hit events for the totals and the distance and target breakdowns. Each `hit_centred` mean includes only hits. A group without hits or with missing scores has no mean. A recorded take counts only completed episodes inside the recording.
+
+### More hits nearby, fewer farther out
+
+[![Held-out hits and throws by direction and distance for each policy](media/far/far_center.png)](media/far/far_center.png)
+
+The top pair compares the shared ramp with four independent ramps. The bottom pair compares two full-fan runs from `far_long` using the same `far_aim.yaml`, arm strength, joint limits and 2.5M-step budget. All four evaluations used the same rebuilt player, deterministic actions, a held start and eight arenas. All 720 previously logged throws matched on every field the earlier players reported. The mean scores on the chart all use the incoming path.
+
+`far_center` hit 149/240 against 148/240 for `far_aim`. Mean score on hits rose from 0.548 to 0.578. At 30 and 44 units combined the count rose from 105/126 to 113/127, but at 58 and 70 units it fell from 43/114 to 36/113. At 70 units the mean release speed fell from 77.7 to 69.0 arm units/s, mean carry from 49.4 to 44.3 units and mean backswing from 43° to 35°. The two hits there averaged 0.070, both near the rim. These are single training runs with repeated targets. One extra hit overall offers little evidence of better accuracy.
+
+Keep `far_sectors` for distance. It hit 10/56 at 70 units, up from 2/57 for `far_reach68`, with mean release speed rising from 59.6 to 72.3 arm units/s. Nine of those ten hits came at +50°. Neither the sector ramp nor the new reward produced a hit to the left of centre at 70 units.
+
+The [far_center throw at −30° and 44 units](media/far/far_center-t7.mp4) shows a 62° backswing. This target scored 10/10 in evaluation. The separate recording scored 24/24 completed throws there. Both slow-motion clips show a single throw from a locked camera.
+
+To repeat the corrected run on the gaming PC with the local `far_long` checkpoint, use `WIN_ROOT=/mnt/c/agentworld/rlhand_aim tools/train/train.sh far_center --build --init far_long --config far_aim.yaml` in a fresh run directory. The measured run resumed from checkpoints after five queue yields and a worker timeout at step 107,939. The final export was `ml/results/far_center/Throw/Throw-2500019.onnx`. Some workers required forced shutdown after the export. The exported file completed the full evaluation and recording.
 
 ## Curriculum
 

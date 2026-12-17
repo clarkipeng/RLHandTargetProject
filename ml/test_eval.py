@@ -47,6 +47,17 @@ with tempfile.TemporaryDirectory() as d:
     assert "energy" not in old and old["gov"] == [0, 0, 0, 0], old
     assert new["energy"] == 0.0123 and new["gov"] == [0, 0, 0, 0], new
     assert ev.summarize([new])["energy"] == 0.0123
+    hit = LINE.replace("hit 0", "hit 1")
+    direct = hit.replace("target 5", "target 4") + " energy 0.0140 shaping 0.0000 drop 0.0000 centred 0.8000"
+    log.write_text(LINE + "\n" + hit + " centred 0.0000\n" + direct + "\n")
+    rows = ev.parse_log(log)
+    summary = ev.summarize(rows)
+    assert summary["hits"] == 2 and summary["episodes"] == 3 and summary["hit_rate"] == 2 / 3
+    assert summary["hit_centred"] == summary["bands"]["30"]["hit_centred"] == 0.4
+    assert summary["targets"]["5"]["hit_rate"] == 0.5 and summary["targets"]["5"]["hit_centred"] == 0.0
+    assert summary["targets"]["4"]["hit_centred"] == 0.8
+    assert "hit_centred" not in ev.summarize([old])
+    assert "hit_centred" not in ev.summarize([dict(old, hit=1), *rows])
 
 # real_size.yaml is gravity_energy.yaml in a scene at real size: 1/27 m per arm unit and real gravity (the arm 0.77 m), nothing else changed.
 import yaml
