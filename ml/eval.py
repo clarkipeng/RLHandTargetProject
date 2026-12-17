@@ -26,6 +26,7 @@ from mlagents_envs.base_env import ActionTuple
 from mlagents_envs.exception import UnityCommunicatorStoppedException
 from mlagents_envs.side_channel.environment_parameters_channel import EnvironmentParametersChannel
 from mlagents_envs.side_channel.engine_configuration_channel import EngineConfigurationChannel
+from mlagents_envs.side_channel.stats_side_channel import StatsSideChannel
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE.parent / "tools" / "train" / "player"
@@ -162,7 +163,8 @@ def main():
     params, engine = EnvironmentParametersChannel(), EngineConfigurationChannel()
     log = HERE / "results" / f"eval_player_{a.port}.log"
     if log.exists(): log.unlink()
-    env = UnityEnvironment(str(SHIM), base_port=a.port, side_channels=[params, engine], no_graphics=True,
+    stats = StatsSideChannel()
+    env = UnityEnvironment(str(SHIM), base_port=a.port, side_channels=[params, engine, stats], no_graphics=True,
                            additional_args=args + ["-logFile", str(log)], timeout_wait=120)
     engine.set_configuration_parameters(time_scale=20.0 if a.take else 50.0, target_frame_rate=-1, capture_frame_rate=0)
     show_lesson = a.take and a.lesson is not None
@@ -195,6 +197,8 @@ def main():
                 act = sess.run([out], {inp: dec.obs[0].astype(np.float32)})[0]
                 env.set_actions(name, ActionTuple(continuous=np.clip(act, -1, 1)))
             env.step()
+            # Drain training telemetry each step. The episode log ties each hit to its target.
+            stats.get_and_reset_stats()
     except UnityCommunicatorStoppedException:
         if not a.take: raise
         print("player finished the take")   # the recorder quits the player once the take is written

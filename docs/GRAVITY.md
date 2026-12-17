@@ -200,6 +200,7 @@ Held out: 149 (from 126, about 3 standard errors), and the 70 band 10 / 56 (from
 -10 at 58 out now hits 7 / 8 (from 2 / 8).
 The -60..-30 sector never left 40: -50 still misses from 44 out, though its throws there carry 35.9 (from 29.1).
 [far_sectors-t23.mp4](media/far/far_sectors-t23.mp4) (stills [far_sectors-t23-sheet.jpg](media/far/far_sectors-t23-sheet.jpg)) records 16 s of throws at target 23 (+50, 70 out): 16 hits in 17.
+The [slow-motion flight](media/far/far_sectors-flight.mp4) shows one hit from a separate recording at the same target. The player recorded 19 hits in 20 completed throws. The held-out evaluation scored 9/9 there and 10/56 across the whole 70 band.
 
 `far_sectors30` (`ml/config/far_sectors30.yaml`) trains `far_sectors` 4M steps more with every sector's ramp from 30, so the -60..-30 sector, stuck at 40, gets frontier targets it hits.
 It is a null result on that sector: it climbed from 30 to 40.2 and stopped where `far_sectors`' did, and -50 still misses from 44 out (throws carry 35.5).
@@ -259,6 +260,16 @@ Held out: 132 / 240 (`far_free` 149, `far_left` 155; one SE is 7), bands 30/44/5
 
 `far_aim` (`ml/config/far_aim.yaml`) asks whether paying for accuracy, not closeness, gives a more accurate throw. Three settings in ThrowAgent.cs, each 0 (off) by default. `aim_s` replaces both gap terms, the one at release and the terminal one, with 0.5·exp(-(miss / (`aim_s`·target radius))²), where miss is the predicted centre-to-centre distance at release: with `aim_s` 2 and radius 4, a miss of 8 from the centre pays 37% (the old exp(-gap/25) paid 82% for a gap of 5 and 67% for 10). `hit_center` adds up to that much on a hit, the more the closer the ball lands to the centre. `action_noise` adds Gaussian noise of that size to every action in training (not in eval), so a swing has to land despite small errors. `far_aim` trains `far_long` 2.5M steps on the full fan with `aim_s` 2, `hit_center` 0.5, `action_noise` 0.05 and `elbow_bonus` 0, and keeps `speed_bonus`, since the narrow aim term pays almost nothing for a short throw at 70 out. It gave up its place twice to a timed run and resumed from its checkpoint at 384k.
 Held out: 148 / 240 (`far_long` 132, `far_free` 149, `far_left` 155; one SE is 7), bands 54/65, 51/61, 38/58, 5/56. Mean closest-approach miss (0 on a hit), `far_aim` against `far_long`: 0.0 / 0.4 at 30 out, 0.1 / 0.2 at 44, 8.6 / 8.0 at 58, 23.0 / 23.7 at 70. A null result: it gains back what `far_long` lost on the right, as full-fan training alone would be expected to, and ties `far_free`; the misses that remain are throws that fall short at 58 and 70 out, which a tighter aim term does not fix. -50 at 44 out falls from 6 / 9 to 3 / 9 (miss 0.9, carry 41.7); -50 overall 12 / 40, backswing 58 degrees (`far_long` 48); -30 17 / 42, thrown 37.6, vrel 55 (32.4, 48). No clip: it does not beat `far_left`.
+
+## Scoring the path of a hit
+
+A direct hit and a graze both end on the first physics step at which the ball overlaps the target. The original `hit_center` score in `far_aim` measured the overlap depth divided by the sum of the radii. At exact first contact that score is zero for both throws. The reward mostly reflected how far the ball moved into the target in one physics step.
+
+`far_center` measures the perpendicular distance from the target centre to the ball's line of flight at that step. The score falls linearly from 1 for a direct hit to 0 for a tangent, using the combined radius of the target and ball. A stationary ball earns no bonus. This local approximation uses the direction of travel at contact.
+
+Replaying `far_aim` with the new player reproduced all 240 logged throws, including the same 148 hits. Across those hits the original score averaged approximately 0.035 (from the rounded gaps divided by 4.6 arm units) and the new score averaged 0.548. At a weight of 0.5 the average bonus on the same hits changes from about 0.018 to 0.274. That comparison measures the change to the reward alone.
+
+The player records `Task/HitCentred` even when the bonus is disabled. `ml/eval.py` uses actual hit events for the totals and the distance and target breakdowns. Each `hit_centred` mean includes only hits. A group without hits or with missing scores has no mean. A recorded take counts only completed episodes inside the recording.
 
 ## Curriculum
 

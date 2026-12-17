@@ -37,7 +37,7 @@ environment_parameters:
   reach_max: 92.0
   gap_scale: 25.0
   aim_s: 2.0          # aim objective: exp(-(centre miss / (2 radii))^2) at release; replaces the gap_scale terms
-  hit_center: 0.5      # a hit pays up to 0.5 more the nearer the centre
+  hit_center: 0.5      # up to 0.5 for the incoming path passing through the centre (far_center in docs/GRAVITY.md)
   action_noise: 0.05   # training only
   speed_bonus: 0.5
   windup_release: 1.0
