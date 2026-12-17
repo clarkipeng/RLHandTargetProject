@@ -54,6 +54,16 @@ def stray_hits(t, slack=2):
     ends = [e - 1 for e in starts[1:]]
     return [h for h in t["hits"] if not any(0 <= e - h <= slack for e in ends)]
 
+
+def completed_episodes(t):
+    """A reset completes the previous throw. The recording can cut the last throw short,
+    or end on a hit before its reset is recorded."""
+    starts = t["episodes"]
+    if not starts:
+        return 0
+    return len(starts) - 1 + int(any(h >= starts[-1] for h in t["hits"]))
+
+
 def measured_gravity(t):
     """The ball's free-fall acceleration (units/s^2): the median downward acceleration of every ball, contact spikes excluded."""
     acc = [np.diff(a["pos"][:, 0, 1].astype(float), 2) / t["step"] ** 2 for a in t["actors"] if a["kind"] == "ball"]

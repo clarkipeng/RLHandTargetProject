@@ -25,6 +25,9 @@ assert load(header(2, 264.87))["policy"] == "p"
 t = {"episodes": [0, 100, 200], "steps": 300}
 assert take.stray_hits({**t, "hits": [99, 299]}) == []
 assert take.stray_hits({**t, "hits": [99, 150, 372 - 100]}) == [150, 272]
+assert take.completed_episodes({**t, "hits": [99]}) == 2
+assert take.completed_episodes({**t, "hits": [99, 299]}) == 3
+assert take.completed_episodes({"episodes": [0], "hits": []}) == 0
 
 
 def fall_take(header_gravity, g=264.87, n=60):

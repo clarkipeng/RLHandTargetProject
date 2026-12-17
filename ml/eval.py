@@ -2,11 +2,12 @@
 
     uv run python eval.py results/<run>/Throw/Throw-<step>.onnx [--episodes 48] [--arenas 4] [--take out.take]
 
-Runs the Windows training player with eval_target=-2: every arena cycles through the 24 held-out targets
+Runs the Windows training player with eval_target=-2. The arenas cycle through the 24 held-out targets
 (azimuths never used in training), deterministic actions, seeded ball placement.
-A hit pays +1.5 at the end of an episode, everything else at most 0.8, so the episode return tells hits apart.
-Appends one JSON line per checkpoint to results/<run>/eval.jsonl (or --out) and prints it: the hit rate overall and per
-held-out distance (25, 33, 42, 52), and per-throw means from the player's [eval] log lines (throw distance, release
+Hits come from the player's contact verdict, independently of the reward settings. hit_centred averages
+the line-of-flight score over hits only (1 through the centre, 0 tangent to the rim).
+Appends one JSON line per checkpoint to results/<run>/eval.jsonl (or --out) and prints it. It includes
+accuracy overall, by distance and by target, and per-throw means from the player's [eval] log lines (throw distance, release
 speed, each joint group's share of the release speed, peak joint speed and acceleration, backswing and wind-up time).
 --limits old runs the arm of PR #6 (no torque or speed caps); the default is the capped arm (ArmLimits in ThrowAgent.cs).
 The player gets the run's own environment parameters first (results/<run>/configuration.yaml, each one's last curriculum lesson),
@@ -28,7 +29,6 @@ from mlagents_envs.side_channel.engine_configuration_channel import EngineConfig
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE.parent / "tools" / "train" / "player"
-HIT_RETURN = 1.2
 GROUPS = ["shoulder", "elbow", "wrist", "fingers"]
 LINE = re.compile(r"\[eval\] target (\d+) hit (\d) grasp (\d) lift (\d) throw (\d) gap (\S+) dist (\S+) thrown (\S+) vrel (\S+) "
                   r"backswing (\S+) windup (\S+) share (\S+) speed (\S+) accel (\S+) torque (\S+)"
@@ -66,20 +66,30 @@ def parse_log(path):
     return rows
 
 
-def summarize(rows):
-    """Hit rate per held-out distance, and per-throw means (thrown episodes only) of the throw measurements."""
-    out = {"bands": {}}
-    for d in sorted({r["dist"] for r in rows}):
-        b = [r for r in rows if r["dist"] == d]
-        out["bands"][f"{d:g}"] = {"hit_rate": sum(r["hit"] for r in b) / len(b), "episodes": len(b),
-                                  "thrown": float(np.mean([r["thrown"] for r in b if r["throw"]] or [0]))}
-    if rows:
-        out.update({k + "_rate": sum(r[k] for r in rows) / len(rows) for k in ("grasp", "lift", "throw")})
-        if "energy" in rows[0]:
-            out["energy"] = float(np.mean([r["energy"] for r in rows]))
+def accuracy(rows):
     hits = [r for r in rows if r["hit"]]
+    out = {"episodes": len(rows), "hits": len(hits), "hit_rate": len(hits) / len(rows)}
     if hits and all("centred" in r for r in hits):
         out["hit_centred"] = float(np.mean([r["centred"] for r in hits]))
+    return out
+
+
+def summarize(rows):
+    """Use the same episodes for overall accuracy and each distance and target breakdown."""
+    if not rows:
+        raise ValueError("No held-out episodes to summarize")
+    out = accuracy(rows)
+    for key, name in (("dist", "bands"), ("target", "targets")):
+        groups = {}
+        for r in rows:
+            groups.setdefault(r[key], []).append(r)
+        out[name] = {}
+        for k, group in sorted(groups.items()):
+            distances = [r["thrown"] for r in group if r["throw"]]
+            out[name][f"{k:g}"] = dict(accuracy(group), thrown=float(np.mean(distances)) if distances else 0.0)
+    out.update({k + "_rate": sum(r[k] for r in rows) / len(rows) for k in ("grasp", "lift", "throw")})
+    if "energy" in rows[0]:
+        out["energy"] = float(np.mean([r["energy"] for r in rows]))
     t = [r for r in rows if r["throw"]]
     if t:
         mean = lambda k: float(np.mean([r[k] for r in t]))
@@ -196,20 +206,19 @@ def main():
         takefile.check_gravity(t)
         stray = takefile.stray_hits(t)
         if stray: sys.exit(f"take {take}: hits at steps {stray} are not at the end of an episode (the recorder flagged grazes)")
-        print(json.dumps({"take": str(take), "episodes": len(returns), "hits": int((np.array(returns) > HIT_RETURN).sum())}))
+        print(json.dumps({"take": str(take), "episodes": takefile.completed_episodes(t), "hits": len(t["hits"])}))
         return 0
     returns = np.array(returns[:want])
-    hits = int((returns > HIT_RETURN).sum())
+    rows = parse_log(log)[:want]
+    if len(rows) != want or not rows:
+        sys.exit(f"{log} has {len(rows)} complete evaluation episodes, expected {want}")
     m = re.search(r"-(\d+)\.onnx$", onnx.name)
-    row = {"checkpoint": onnx.name, "step": int(m.group(1)) if m else None, "episodes": len(returns),
-           "hits": hits, "hit_rate": hits / len(returns), "mean_return": float(returns.mean()),
+    row = {"checkpoint": onnx.name, "step": int(m.group(1)) if m else None, "mean_return": float(returns.mean()),
            "seconds": round(time.time() - t0, 1), "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
            "limits": a.limits, "set": a.set, "run_params": trained, "tag": a.tag}
-    if log.exists():
-        row.update(summarize(parse_log(log)[:want]))
-    if not a.take:
-        with open(Path(a.out) if a.out else onnx.parent.parent / "eval.jsonl", "a") as f:
-            f.write(json.dumps(row) + "\n")
+    row.update(summarize(rows))
+    with open(Path(a.out) if a.out else onnx.parent.parent / "eval.jsonl", "a") as f:
+        f.write(json.dumps(row) + "\n")
     print(json.dumps(row))
 
 
