@@ -92,7 +92,7 @@ namespace Showcase
     public static class ShotEvaluator
     {
         /// <summary>Camera pose of a shot at u in [0,1] across it, with t the subject time.</summary>
-        public static CameraPose Evaluate(Shot shot, ISubject s, float t, float u, float shotStart, float shotEnd, float aspect = 16f / 9f)
+        public static CameraPose Evaluate(Shot shot, ISubject s, float t, float u, float shotStart, float shotEnd, float aspect = 16f / 9f, float? floorY = null, float? targetRadius = null)
         {
             if (shot.eye != shot.look)
                 return new CameraPose
@@ -156,7 +156,7 @@ namespace Showcase
                     float span = Vector3.Distance(armBase, target) + 1.1f * L;
                     dist = 0.5f * span / Mathf.Tan(0.5f * shot.fov * Mathf.Deg2Rad) * 1.05f * shot.distance;
                     if (shot.fit > 0f && !shot.move && shotEnd > shotStart)
-                        FitFrame(s, shotStart, shotEnd, target, -viewDir, shot.fov, aspect, shot.fit, L, ref lookAt, ref dist);
+                        FitFrame(s, shotStart, shotEnd, target, -viewDir, shot.fov, aspect, shot.fit, L, floorY, targetRadius, ref lookAt, ref dist);
                     break;
                 }
             }
@@ -178,53 +178,50 @@ namespace Showcase
         /// and sets the distance so it fills 'fill' of the frame in its tighter dimension.
         /// </summary>
         static void FitFrame(ISubject s, float a, float b, Vector3 target, Vector3 fwd, float fov, float aspect, float fill, float L,
-                             ref Vector3 lookAt, ref float dist)
+                             float? floorY, float? targetRadius, ref Vector3 lookAt, ref float dist)
         {
             var pts = new List<Vector3>();
+            Vector3 foot = s.ArmBase(a);
+            foot.y = floorY ?? foot.y - L;
+            Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized, up = Vector3.Cross(fwd, right);
             const int n = 48;
             for (int i = 0; i <= n; i++)
             {
                 float t = Mathf.Lerp(a, b, i / (float)n);
                 Vector3 arm = s.ArmBase(t);
-                pts.Add(arm + Vector3.up * 0.1f * L); pts.Add(arm - Vector3.up * 1.0f * L); // the arm's column down to the floor
-                pts.Add(s.Hand(t));
+                pts.Add(arm + Vector3.up * 0.1f * L);
+                // Fully extended fingers reach another 12% of the arm length past the palm.
+                Vector3 hand = s.Hand(t);
+                pts.Add(hand + up * (0.12f * L)); pts.Add(hand - up * (0.12f * L));
                 if (s.Ball(t, out var ball)) pts.Add(ball);
             }
             // The ball's pedestal: a subject clamped to one throw returns the resting ball for any time before it.
             if (s.Ball(a - 1e3f, out var rest)) { pts.Add(rest + Vector3.up * 0.05f * L); pts.Add(rest - Vector3.up * 0.4f * L); }
             // The stage mark on the floor around the column (0.75 arm lengths in the Art look): whole, never cut at the frame's edge.
-            Vector3 foot = s.ArmBase(a) - Vector3.up * 1.0f * L;
             for (int i = 0; i < 16; i++)
             {
                 float ang = i * Mathf.PI / 8f;
                 pts.Add(foot + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * 0.8f * L);
             }
-            Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized, up = Vector3.Cross(fwd, right);
-            float r = 0.12f * L; // the target's face and the ball's radius
+            float r = targetRadius ?? 0.2f * L;
             foreach (var d in new[] { right, -right, up, -up }) pts.Add(target + d * r);
 
-            // Center on the points' box in the image plane, then pull back until every point fits.
-            float x0 = float.MaxValue, x1 = float.MinValue, y0 = float.MaxValue, y1 = float.MinValue, z = 0f;
-            foreach (var p in pts)
-            {
-                float x = Vector3.Dot(p, right), y = Vector3.Dot(p, up);
-                x0 = Mathf.Min(x0, x); x1 = Mathf.Max(x1, x); y0 = Mathf.Min(y0, y); y1 = Mathf.Max(y1, y); z += Vector3.Dot(p, fwd);
-            }
-            Vector3 c = right * 0.5f * (x0 + x1) + up * 0.5f * (y0 + y1) + fwd * (z / pts.Count);
+            // Solve the perspective bounds at the shoulder plane. A point z behind that
+            // plane has z * tan(half FOV) more room at each edge. A nearer point has less.
+            Vector3 origin = s.ArmBase(a);
             float tv = Mathf.Tan(0.5f * fov * Mathf.Deg2Rad) * fill, th = tv * aspect;
-            float need = 0f;
+            float x0 = float.MaxValue, x1 = float.MinValue, y0 = float.MaxValue, y1 = float.MinValue;
             foreach (var p in pts)
             {
-                Vector3 q = p - c;
-                float depth = Vector3.Dot(q, fwd);
-                need = Mathf.Max(need, Mathf.Abs(Vector3.Dot(q, right)) / th - depth, Mathf.Abs(Vector3.Dot(q, up)) / tv - depth);
+                Vector3 q = p - origin;
+                float x = Vector3.Dot(q, right), y = Vector3.Dot(q, up), z = Vector3.Dot(q, fwd);
+                x0 = Mathf.Min(x0, x + th * z); x1 = Mathf.Max(x1, x - th * z);
+                y0 = Mathf.Min(y0, y + tv * z); y1 = Mathf.Max(y1, y - tv * z);
             }
-            dist = Mathf.Max(need, 0.5f * L);
-            // A throw is wider than it is tall, so the frame has room to spare vertically. Keep the floor margin as tight as
-            // the side margins and give the rest to the hall above, so no band of empty floor runs under the stage.
-            float spare = tv / fill * dist - 0.5f * (y1 - y0) / fill;
-            if (spare > 0f) c += up * spare;
-            lookAt = c;
+            dist = Mathf.Max(0.5f * L, (x1 - x0) / (2f * th), (y1 - y0) / (2f * tv));
+            // Center horizontally and leave spare height above the action, keeping even
+            // a foreground target inside the lower margin on steep, angled shots.
+            lookAt = origin + right * (0.5f * (x0 + x1)) + up * (y0 + tv * dist);
         }
 
         /// <summary>Box-filtered position over +-halfWindow seconds; keeps cameras from jittering with the physics.</summary>

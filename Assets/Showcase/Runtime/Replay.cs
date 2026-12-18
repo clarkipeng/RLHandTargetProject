@@ -274,12 +274,13 @@ namespace Showcase
             root.SetParent(parent, false);
             DropNestedBalls(take);
             foreach (var a in take.actors) puppets[a.id] = Build(a);
-            // The held start lowers the ball's pedestal to the floor, out of the swing's way: in the sim it is only a collider
-            // nothing touches, and drawn it is a stray slab on the floor beside the plinth.
-            foreach (var a in take.actors)
-                if (a.kind == ActorKind.Prop && floorY is float fy && a.frames.All(f => f.All(q => q.position.y + 0.5f * Mathf.Abs(q.scale.y) < fy + 1f)))
-                    puppets[a.id].hidden = true;
             BuildEffects();
+            // The held-start collider sits below one ball diameter. Keep a working pickup stand
+            // visible at every world scale, and leave the lowered collider off the stage.
+            foreach (var a in take.actors)
+                if (a.kind == ActorKind.Prop && floorY is float fy &&
+                    a.frames.All(f => f.All(q => q.position.y + 0.5f * Mathf.Abs(q.scale.y) < fy + 2f * ballRadius)))
+                    puppets[a.id].hidden = true;
         }
 
         /// <summary>
@@ -501,6 +502,7 @@ namespace Showcase
 
         /// <summary>Center distance at which the ball touches the target.</summary>
         public float ContactDistance => ballRadius + targetRadius;
+        public float TargetRadius => targetRadius;
 
         /// <summary>
         /// Poses every actor at take time t; dressings turn to face the viewer.

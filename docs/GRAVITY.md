@@ -3,6 +3,32 @@
 The PI, 2026-11-24: "rl arm we need realistic gravity", "we can anneal it to be harder over time".
 Clark, on the site clips: "oh lets scale it down to real size too and real gravity".
 
+## Final flight
+
+[Watch the 4K film](media/far/final-flight.mp4) · [Grip](media/far/final-grip.jpg) · [Flight](media/far/final-arc.jpg) · [Impact](media/far/final-impact.jpg)
+
+The film follows five successful throws from `far_sectors` checkpoint `Throw-4000024.onnx`. The ball starts in the hand.
+The first two shots follow the same throw, then the target moves farther out. The last throw travels toward the +50° target at 70 units.
+The policy scored 149/240 on the held-out evaluation, including 10/56 at 70 units and 9/9 at that particular target.
+The separate 60-second recording had 40 hits in 59 completed throws. All 40 recorded contacts passed the replay geometry check.
+
+To reproduce the cut on Windows from WSL, build the current player with `tools/train/build.sh` and use the checkpoint and its training configuration in `ml/results/far_sectors`.
+The [reel](../Assets/Showcase/Reels/final-flight.json) locks each camera and slows the recorded motion around release and impact.
+
+```bash
+out="$PWD/.context/final-flight"
+mkdir -p "$out"
+heavy --ram 2G -- uv run --frozen --project ml python ml/eval.py \
+  ml/results/far_sectors/Throw/Throw-4000024.onnx --take "$out/sector.take" --seconds 60
+heavy --ram 6G --vram 3G -- tools/win/unity.sh --graphics \
+  -executeMethod Showcase.Editor.ReplayRenderer.RenderFromCommandLine \
+  -take "$out/sector.take" -look Art -armMeters 0 -hit 0.5 \
+  -reel "$PWD/Assets/Showcase/Reels/final-flight.json" \
+  -out "$out/final-flight.mp4" -stills "$out/stills" -logFile "$out/render.log"
+```
+
+The render log should report five shots with `hit frozen`. The opening close-up cuts to the wide shot before release.
+
 ## What "real" means here
 
 The arm is 20.7 units long and the sim ran at 9.81 units/s², so for its size gravity was 1/27 of real: everything fell slowly, and the clips looked floaty.

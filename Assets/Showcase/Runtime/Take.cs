@@ -68,6 +68,19 @@ namespace Showcase
 
         public float Duration => stepCount * stepSeconds;
 
+        /// <summary>The recorded ball stand is a box planted on the training floor. Its bottom
+        /// gives the ground plane in recording units, including for real-size takes.</summary>
+        public float? GroundY
+        {
+            get
+            {
+                var stand = actors.Find(a => a.kind == ActorKind.Prop && a.frames.Count > 0);
+                if (stand == null) return null;
+                var pose = stand.frames[0][0];
+                return pose.position.y - 0.5f * Mathf.Abs(pose.scale.y);
+            }
+        }
+
         public void Save(string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
