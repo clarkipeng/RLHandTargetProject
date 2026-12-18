@@ -46,7 +46,7 @@ namespace Showcase.Editor
             sb.Append($",\"hits\":[{string.Join(",", take.hitSteps.Select(s => F(s * take.stepSeconds)))}]");
             sb.Append($",\"episodes\":[{string.Join(",", take.episodeStarts.Select(s => F(s * take.stepSeconds)))}]");
             sb.Append($",\"throws\":{take.actors.Count(a => a.kind == ActorKind.Ball)}");
-            sb.Append($",\"floorY\":{F(UnityEngine.Object.FindObjectOfType<Stage>()?.floorY ?? FloorY())}");
+            sb.Append($",\"floorY\":{F(take.GroundY ?? UnityEngine.Object.FindObjectOfType<Stage>()?.floorY ?? FloorY())}");
             sb.Append(",\"actors\":[");
             bool firstActor = true;
             foreach (var a in take.actors.Where(x => x.kind != ActorKind.Prop)) // the live view draws its own pedestal-free stage

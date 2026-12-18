@@ -77,8 +77,9 @@ namespace Showcase
                     hitsSeen.TryGetValue(throwAgent, out int hits);
                     if (throwAgent.HitCount != hits)
                     {
-                        take.hitSteps.Add(boundary ? step - 1 : step);
-                        MarkHit(throwAgent.LastHitPosition);
+                        int hitStep = boundary ? step - 1 : step;
+                        take.hitSteps.Add(hitStep);
+                        MarkHit(throwAgent.LastHitPosition, hitStep);
                         hitsSeen[throwAgent] = throwAgent.HitCount;
                     }
                 }
@@ -133,15 +134,21 @@ namespace Showcase
             foreach (var id in dead) live.Remove(id);
         }
 
-        void MarkHit(Vector3 ballPosition)
+        void MarkHit(Vector3 ballPosition, int hitStep)
         {
             foreach (var kind in new[] { ActorKind.Ball, ActorKind.Target })
             {
                 var nearest = live.Values
                     .Where(e => e.actor.kind == kind && e.root != null)
-                    .OrderBy(e => (e.root.position - ballPosition).sqrMagnitude)
+                    .OrderBy(e => ((e.actor.AliveAt(hitStep) ? e.actor.Sample(0, hitStep).position : e.root.position) - ballPosition).sqrMagnitude)
                     .FirstOrDefault();
-                if (nearest.actor != null) nearest.actor.hit = true;
+                var actor = nearest.actor;
+                if (actor == null) continue;
+                actor.hit = true;
+                // The agent resets before Sample runs. Preserve the measured contact in the
+                // outgoing episode, otherwise a fast ball can freeze a step short of the target.
+                if (kind == ActorKind.Ball && actor.AliveAt(hitStep))
+                    actor.frames[hitStep - actor.birthStep][0].position = ballPosition;
             }
         }
 

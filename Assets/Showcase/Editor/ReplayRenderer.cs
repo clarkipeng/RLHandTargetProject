@@ -63,6 +63,7 @@ namespace Showcase.Editor
                 for (int f = 0; f < a.frames.Count; f += 8)
                     bounds.Encapsulate(a.frames[f][0].position);
             var stage = UnityEngine.Object.FindObjectOfType<Stage>();
+            if (stageTake.GroundY is float ground) stage.floorY = ground;
             stage.Fit(stageSubject.ArmBase(0), bounds, stageSubject.ArmLength);
             Debug.Log($"[showcase] look {lookName}; take: {take.Duration:F1}s, {take.hitSteps.Count} hits, {take.episodeStarts.Count} episodes, arm length {subject.ArmLength:F2}, action bounds {bounds}");
             return (look, cam, dof, subject, stage);
@@ -121,7 +122,7 @@ namespace Showcase.Editor
                 int frames = Mathf.RoundToInt(clock.duration * reel.fps);
                 Debug.Log($"[showcase] shot '{shot.name}' ({shot.Type}) {start:F2}s..{end:F2}s of the take at {clock.speed:F2}x, {frames} frames" +
                           (clock.impactAt >= 0f ? $", hit frozen at {clock.impactAt:F2}s" : ""));
-                var still = ShotEvaluator.Evaluate(shot, clock.subject, start, 0f, start, end, reel.width / (float)reel.height);
+                var still = ShotEvaluator.Evaluate(shot, clock.subject, start, 0f, start, end, reel.width / (float)reel.height, stage.floorY, puppets.TargetRadius);
                 Debug.Log($"[showcase] shot '{shot.name}' camera eye {still.position:F3} look {still.position + still.rotation * Vector3.forward * still.focusDistance:F3}");
                 for (int f = 0; f < frames; f++)
                 {
@@ -133,7 +134,9 @@ namespace Showcase.Editor
                         // Sub-frame times spread evenly over the open shutter, centered on the frame time.
                         float taus = tau + ((s + 0.5f) / reel.subframes - 0.5f) * reel.shutter / reel.fps;
                         float ts = clock.Scene(taus);
-                        var pose = ShotEvaluator.Evaluate(shot, clock.subject, ts, u, start, end, reel.width / (float)reel.height);
+                        var pose = shot.move
+                            ? ShotEvaluator.Evaluate(shot, clock.subject, ts, u, start, end, reel.width / (float)reel.height)
+                            : still;
                         Apply(cam, dof, pose, subject.ArmLength);
                         puppets.Pose(ts, pose.position, clock.Impact(taus), shot.trail, clock.focus);
                         stage.Jitter(s, reel.subframes);
@@ -174,7 +177,7 @@ namespace Showcase.Editor
             using var frame = new FrameAccumulator(width, height, cam);
             var clock = new ShotClock(shot, subject, ArmMeters);
             float tau = u * clock.duration, t = clock.Scene(tau);
-            var pose = ShotEvaluator.Evaluate(shot, clock.subject, t, u, clock.start, clock.sceneEnd, width / (float)height);
+            var pose = ShotEvaluator.Evaluate(shot, clock.subject, t, u, clock.start, clock.sceneEnd, width / (float)height, stage.floorY, puppets.TargetRadius);
             Apply(cam, dof, pose, subject.ArmLength);
             puppets.Pose(t, pose.position, clock.Impact(tau), shot.trail, clock.focus);
             if (FloatArg("-debugAperture", 0f) is float ap && ap > 0f) dof.aperture.Override(ap);

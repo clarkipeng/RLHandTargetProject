@@ -1,0 +1,15 @@
+{
+  "width": 3840,
+  "height": 2160,
+  "fps": 60,
+  "subframes": 8,
+  "shutter": 0.5,
+  "shots": [
+    {"name":"grip", "type":"Close", "anchor":"episode", "index":3, "offset":0.04, "duration":1.85, "follow":"own", "fov":32, "aperture":4, "distance":1.38, "height":5, "azimuth":16, "slow":0.22, "slowRelease":0.5, "trail":0.35},
+    {"name":"near", "type":"Wide", "anchor":"episode", "index":3, "offset":0.45, "duration":0, "follow":"own", "fov":34, "aperture":8, "fit":0.83, "height":16, "azimuth":16, "slow":0.22, "slowRelease":0.5, "slowHit":0.1, "trail":0.5, "hold":1.1},
+    {"name":"stride", "type":"Wide", "anchor":"episode", "index":33, "offset":0.04, "duration":0, "follow":"own", "fov":32, "aperture":8, "fit":0.86, "height":11, "azimuth":32, "slow":0.25, "slowRelease":0.34, "slowHit":0.12, "trail":0.56, "hold":1.1},
+    {"name":"crosscourt", "type":"Wide", "anchor":"episode", "index":38, "offset":0.04, "duration":0, "follow":"own", "fov":32, "aperture":9, "fit":0.78, "height":32, "azimuth":-24, "slow":0.25, "slowRelease":0.32, "slowHit":0.1, "trail":0.52, "hold":1.1},
+    {"name":"arc", "type":"Wide", "anchor":"episode", "index":17, "offset":0.04, "duration":0, "follow":"own", "fov":32, "aperture":9, "fit":0.85, "height":15, "azimuth":43, "slow":0.27, "slowRelease":0.3, "slowHit":0.1, "trail":0.5, "hold":1.1},
+    {"name":"distance", "type":"Wide", "anchor":"episode", "index":23, "offset":0.04, "duration":0, "follow":"own", "fov":31, "aperture":9, "fit":0.84, "height":12, "azimuth":40, "slow":0.21, "slowRelease":0.32, "slowHit":0.14, "trail":0.63, "hold":1.45}
+  ]
+}
